@@ -27,14 +27,20 @@ public record LineRec(int idx, int lineNo, String raw, String trimmed) {
 		this(idx, idx + 1, raw, raw == null ? "" : raw.trim());
 	}
 
-	public enum LineType {COMMENT, FOODSET, REACTION}
+	public enum LineType {BLANK, COMMENT, REACTIONS_HEADER, FOODSET, REACTION}
 
 	// --------- patterns ---------
 	public static final Pattern COMMENT_P = Pattern.compile("^\\s*#");
 	public static final Pattern F_COLON_P = Pattern.compile("^\\s*F:\\s*");
 	public static final Pattern FOOD_BLOCK_START_P = Pattern.compile("^\\s*(?:FoodSet|Food)\\s*:\\s*(.*)$", Pattern.CASE_INSENSITIVE);
 	public static final Pattern FOOD_SIMPLE_P = Pattern.compile("^\\s*(?:FoodSet|Food)\\b(?!\\s*:)", Pattern.CASE_INSENSITIVE);
-	public static final Pattern ANY_COLON_P = Pattern.compile(":"); // used to end a Food: block
+	public static final Pattern FOOD_SIMPLE_ITEMS_P = Pattern.compile("^\\s*(?:FoodSet|Food)\\b\\s*(.*)$", Pattern.CASE_INSENSITIVE);
+	public static final Pattern F_COLON_ITEMS_P = Pattern.compile("^\\s*F:\\s*(.*)$");
+	public static final Pattern ANY_COLON_P = Pattern.compile(":");
+	/**
+	 * a colon that follows a name, as in 'r1: a' or 'r1 : a'. A colon inside a name, as in C16:0, is not one
+	 */
+	public static final Pattern NAME_COLON_P = Pattern.compile(":(?:\\s|$)|\\s:");
 	public static final Pattern ANY_ARROW_P = Pattern.compile("<->|<=>|->|=>|<-|<="); // also used to end a Food: block
 
 
@@ -68,5 +74,20 @@ public record LineRec(int idx, int lineNo, String raw, String trimmed) {
 
 	public boolean containsArrow() {
 		return ANY_ARROW_P.matcher(raw).find();
+	}
+
+	/**
+	 * is this an 'F: ...' line that can be a food line? One that contains an arrow is a reaction named F
+	 */
+	public boolean startsWithFoodF() {
+		return startsWithF() && !containsArrow();
+	}
+
+	/**
+	 * does this line end a Food: block that was started on an earlier line? A reaction does, and so does another
+	 * food line. A colon inside a molecule name, as in C16:0, does not
+	 */
+	public boolean endsFoodBlock() {
+		return containsArrow() || NAME_COLON_P.matcher(raw).find() || startsFoodBlk() || startsWithF();
 	}
 }

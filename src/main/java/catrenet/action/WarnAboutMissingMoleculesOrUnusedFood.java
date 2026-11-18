@@ -29,6 +29,7 @@ import jloda.fx.window.NotificationManager;
 import jloda.util.CollectionUtils;
 import jloda.util.StringUtils;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
@@ -52,7 +53,8 @@ public class WarnAboutMissingMoleculesOrUnusedFood {
 
             missingCatalysts.removeAll(foodAndProducts);
 
-			return new Result(missingCatalysts, CollectionUtils.difference(inputReactions.getFoods(), inputReactions.computeMentionedFoods(inputReactions.getFoods())));
+			return new Result(missingCatalysts, CollectionUtils.difference(inputReactions.getFoods(), inputReactions.computeMentionedFoods(inputReactions.getFoods())),
+					computeNamesThatDifferByPlus(inputReactions));
         });
         aService.setOnSucceeded(c -> {
             var missingCatalysts = aService.getValue().getMissingCatalysts().size();
@@ -75,6 +77,13 @@ public class WarnAboutMissingMoleculesOrUnusedFood {
                 message += "There are " + aService.getValue().getUnusedFood().size() + " food items that are never used: '"
                               + StringUtils.toString(aService.getValue().getUnusedFood(), "', '") + "'.";
             }
+            var namesThatDifferByPlus = aService.getValue().getNamesThatDifferByPlus();
+            if (!namesThatDifferByPlus.isEmpty()) {
+                if (!message.isEmpty())
+                    message += "\n";
+                message += "These names are read as different molecules: " + StringUtils.toString(namesThatDifferByPlus, ", ")
+                           + ". A '+' at the end of a name belongs to the name. To separate two molecules, put a space on both sides of the '+'.";
+            }
             if (!message.isBlank() && !message.equals(mainWindow.lastWarningMessageProperty().get())) {
                 NotificationManager.showWarning(message);
                 controller.getLogTextArea().setText(controller.getLogTextArea().getText() + "\n\n" + message);
@@ -86,13 +95,45 @@ public class WarnAboutMissingMoleculesOrUnusedFood {
 
     }
 
+    /**
+     * finds molecule names that differ only by a '+' at the end, such as a+ and a. A '+' at the end of a name belongs
+     * to the name, as in H+, so 'a+ b' lists the molecules a+ and b. If a also occurs, then 'a + b' may have been meant
+     *
+     * @return descriptions of all such pairs of names, such as "'a+' and 'a'"
+     */
+    public static Collection<String> computeNamesThatDifferByPlus(ReactionSystem reactionSystem) {
+        final var names = new TreeSet<String>();
+        reactionSystem.getFoods().forEach(m -> names.add(m.getName()));
+        for (var reaction : reactionSystem.getReactions()) {
+            reaction.getReactants().forEach(m -> names.add(m.getName()));
+            reaction.getProducts().forEach(m -> names.add(m.getName()));
+            reaction.getInhibitions().forEach(m -> names.add(m.getName()));
+            reaction.getCatalystElements().forEach(m -> names.add(m.getName()));
+        }
+        final var result = new ArrayList<String>();
+        for (var name : names) {
+            if (name.endsWith("+")) {
+                final var withoutPlus = name.replaceAll("\\++$", "");
+                if (names.contains(withoutPlus))
+                    result.add("'" + name + "' and '" + withoutPlus + "'");
+            }
+        }
+        return result;
+    }
+
     static class Result {
         final private Collection<MoleculeType> missingCatalysts;
         final private Collection<MoleculeType> unusedFood;
+        final private Collection<String> namesThatDifferByPlus;
 
-        public Result(Collection<MoleculeType> missingCatalysts, Collection<MoleculeType> unusedFood) {
+        public Result(Collection<MoleculeType> missingCatalysts, Collection<MoleculeType> unusedFood, Collection<String> namesThatDifferByPlus) {
             this.missingCatalysts = missingCatalysts;
             this.unusedFood = unusedFood;
+            this.namesThatDifferByPlus = namesThatDifferByPlus;
+        }
+
+        public Collection<String> getNamesThatDifferByPlus() {
+            return namesThatDifferByPlus;
         }
 
         public Collection<MoleculeType> getMissingCatalysts() {

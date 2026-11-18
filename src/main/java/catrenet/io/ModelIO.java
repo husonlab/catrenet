@@ -26,14 +26,12 @@ import catrenet.settings.ArrowNotation;
 import catrenet.settings.ReactionNotation;
 import jloda.util.Basic;
 import jloda.util.StringUtils;
-import jloda.util.TriConsumer;
 
 import java.io.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 import static catrenet.io.LineRec.FOOD_BLOCK_START_P;
@@ -46,12 +44,18 @@ public class ModelIO {
 	public static final MoleculeType FORMAL_FOOD = MoleculeType.valueOf("$");
 
 	/**
+	 * a line of the input, the kind of line that it is, and for a food line the food items that it lists, as written
+	 */
+	private record ClassifiedLine(LineRec rec, LineRec.LineType type, String foodItems) {
+	}
+
+	/**
 	 * read a CRS
-	 * @param reactionSystem
-	 * @param r
-	 * @param reactionNotation
-	 * @return
-	 * @throws IOException
+	 *
+	 * @param reactionSystem   the reactions and food items are added to this system
+	 * @param r                the reader
+	 * @param reactionNotation determines whether the reactions are in tabbed format
+	 * @return all comment lines
 	 */
 	public static String read(ReactionSystem reactionSystem, Reader r, ReactionNotation reactionNotation) throws IOException {
 		final BufferedReader br;
@@ -60,14 +64,97 @@ public class ModelIO {
 		else
 			br = new BufferedReader(r);
 
-		// -------- Pass 1: read all lines --------
-		List<LineRec> lines = new ArrayList<>();
+		var lines = new ArrayList<String>();
 		String line;
-		int idx = 0;
 		while ((line = br.readLine()) != null) {
-			if (idx == 0 && line.startsWith("\uFEFF"))
+			lines.add(line);
+		}
+
+		var comments = new StringBuilder();
+		var foodItems = new ArrayList<String>();
+		var reactionLines = new ArrayList<String>();
+
+		for (var classified : classify(lines)) {
+			switch (classified.type()) {
+				case COMMENT -> {
+					if (!comments.isEmpty())
+						comments.append("\n"); // keep each comment on its own line
+					comments.append(classified.rec().raw());
+				}
+				case FOODSET -> foodItems.addAll(splitFoodItems(classified.foodItems()));
+				case REACTION -> reactionLines.add(classified.rec().raw());
+				default -> {
+				}
+			}
+		}
+
+		final var reactionNames = new HashSet<String>();
+		final var auxReactions = new HashSet<Reaction>();
+
+		if (!foodItems.isEmpty()) {
+			final var present = new HashSet<>(reactionSystem.getFoods()); // don't add a food item a second time
+			reactionSystem.getFoods().addAll(foodItems.stream().map(MoleculeType::valueOf).filter(f -> !present.contains(f)).collect(Collectors.toSet()));
+		}
+
+		if (!reactionLines.isEmpty()) {
+			final var tabbedFormat = reactionNotation.equals(ReactionNotation.Tabbed);
+
+			// collect the explicitly given names first, so that auto-generated names can't collide with them:
+			final var explicitNames = new HashSet<String>();
+			for (var reactionLine : reactionLines) {
+				if (!reactionLine.isBlank()) {
+					var name = explicitReactionName(reactionLine, tabbedFormat);
+					if (name != null && !name.isEmpty())
+						explicitNames.add(name);
+				}
+			}
+
+			final var reactions = new ArrayList<Reaction>(reactionLines.size());
+			var usesFormalFood = false;
+			var autoNameCount = 0;
+			for (var reactionLine : reactionLines) {
+				if (!reactionLine.isBlank()) {
+					if (isUnnamedReactionLine(reactionLine, tabbedFormat)) { // auto-name any reaction that the user didn't name
+						String autoName;
+						do {
+							autoName = "r" + (++autoNameCount);
+						} while (explicitNames.contains(autoName));
+						reactionLine = autoName + ": " + reactionLine.trim();
+					}
+					var reaction = Reaction.parse(reactionLine, auxReactions, tabbedFormat);
+					if (reactionNames.contains(reaction.getName()))
+						throw new IOException("Multiple reactions have the same name: " + reaction.getName());
+					reactions.add(reaction);
+					reactionNames.add(reaction.getName());
+					if (!usesFormalFood && reaction.getCatalystElements().contains(FORMAL_FOOD))
+						usesFormalFood = true;
+				}
+			}
+			// all at once, a system with thousands of reactions is slow to build one reaction at a time
+			if (usesFormalFood && !reactionSystem.getFoods().contains(FORMAL_FOOD))
+				reactionSystem.getFoods().add(FORMAL_FOOD);
+			reactionSystem.getReactions().addAll(reactions);
+		}
+		return comments.toString();
+	}
+
+	/**
+	 * determines, for each line of the input, whether it is blank, a comment, a food line or a reaction.
+	 * A line that contains an arrow is a reaction. Otherwise, a line that starts with Food: or FoodSet: starts a
+	 * block of food lines, which ends at the next reaction or food line. A line that starts with Food or FoodSet,
+	 * without a colon, is a single food line. A line that starts with F: is a food line if it is the first or the
+	 * last line, but not both
+	 *
+	 * @param inputLines the lines
+	 * @return the classified lines, in the same order
+	 */
+	private static List<ClassifiedLine> classify(List<String> inputLines) {
+		var lines = new ArrayList<LineRec>(inputLines.size());
+		for (var i = 0; i < inputLines.size(); i++) {
+			var line = inputLines.get(i);
+			if (i == 0 && line.startsWith("\uFEFF"))
 				line = line.substring(1); // UTF-8 byte order mark, as written by some editors
-			lines.add(new LineRec(idx++, line));
+			lines.add(new LineRec(i, line));
 		}
 
 		// Identify first and last content lines
@@ -84,131 +171,80 @@ public class ModelIO {
 			}
 
 		// Unique-end F: rule (exactly one end is F:)
-		boolean startIsF = firstContentIdx >= 0 && lines.get(firstContentIdx).startsWithF();
-		boolean endIsF = lastContentIdx >= 0 && lines.get(lastContentIdx).startsWithF();
+		boolean startIsF = firstContentIdx >= 0 && lines.get(firstContentIdx).startsWithFoodF();
+		boolean endIsF = lastContentIdx >= 0 && lines.get(lastContentIdx).startsWithFoodF();
 		boolean uniqueEndF = startIsF ^ endIsF;
 
+		var result = new ArrayList<ClassifiedLine>(lines.size());
 
-		var comments = new StringBuilder();
-		var foodItems = new ArrayList<String>();
-		var reactionLines = new ArrayList<String>();
-
-		BiConsumer<String, Integer> commentConsumer = (trimmed, n) -> {
-			if (!comments.isEmpty())
-				comments.append("\n"); // keep each comment on its own line
-			comments.append(trimmed);
-		};
-
-		TriConsumer<String, Integer, Boolean> foodLineConsumer = (trimmed, n, fromBlock) -> {
-			var tokens = trimmed.split("[:,\\s]+");
-			foodItems.addAll(Arrays.asList(tokens).subList((fromBlock ? 0 : 1), tokens.length));
-		};
-
-		BiConsumer<String, Integer> reactionLineConsumer = (trimmed, n) -> {
-			reactionLines.add(trimmed);
-		};
-
-
-		// -------- Pass 2: classify with Food: block handling --------
 		boolean inFoodBlock = false;
 		for (var rec : lines) {
-			if (rec.isBlank() || rec.trimmed().equalsIgnoreCase("reactions:")) {
+			if (rec.isBlank()) {
+				result.add(new ClassifiedLine(rec, LineRec.LineType.BLANK, null));
+				continue;
+			}
+			if (rec.trimmed().equalsIgnoreCase("reactions:")) {
+				result.add(new ClassifiedLine(rec, LineRec.LineType.REACTIONS_HEADER, null));
 				continue;
 			}
 			if (rec.isComment()) {
-				commentConsumer.accept(rec.raw(), rec.lineNo());
+				result.add(new ClassifiedLine(rec, LineRec.LineType.COMMENT, null));
 				continue;
 			}
 
 			if (inFoodBlock) {
-				// If current line contains a colon or an arrow, the Food: block ends *before* this line.
+				// A reaction or another food line ends the Food: block *before* this line.
 				// (an unnamed reaction has no colon, but always has an arrow)
-				if (rec.containsColon() || rec.containsArrow()) {
+				if (rec.endsFoodBlock()) {
 					inFoodBlock = false;
 					// fall through to classify this line normally
 				} else {
-					// This line is part of the ongoing Food: block (no colon present)
-					foodLineConsumer.accept(rec.raw(), rec.lineNo(), true);
+					// This line is part of the ongoing Food: block
+					result.add(new ClassifiedLine(rec, LineRec.LineType.FOODSET, rec.trimmed()));
 					continue;
 				}
 			}
 
 			// Not inside a Food: block — classify the current line
+			if (rec.containsArrow()) {
+				// a line with an arrow is always a reaction, also one that is named Food or F
+				result.add(new ClassifiedLine(rec, LineRec.LineType.REACTION, null));
+				continue;
+			}
+
 			var mBlk = FOOD_BLOCK_START_P.matcher(rec.raw());
 			if (mBlk.find()) {
-				// Start Food: block
-				String inline = mBlk.group(1); // items on same line after 'Food:'
-				if (!inline.isBlank()) {
-					foodLineConsumer.accept(inline, rec.lineNo(), true);
-				}
+				// Start Food: block, there may be items on the same line after 'Food:'
+				result.add(new ClassifiedLine(rec, LineRec.LineType.FOODSET, mBlk.group(1).trim()));
 				inFoodBlock = true;
 				continue;
 			}
 
 			if (rec.startsFoodSimple()) {
 				// Single-line "Food ..." or "FoodSet ..." (no colon)
-				foodLineConsumer.accept(rec.raw(), rec.lineNo(), false);
+				var m = LineRec.FOOD_SIMPLE_ITEMS_P.matcher(rec.raw());
+				result.add(new ClassifiedLine(rec, LineRec.LineType.FOODSET, m.find() ? m.group(1).trim() : ""));
 				continue;
 			}
 
-			if (rec.startsWithF()) {
+			if (rec.startsWithFoodF() && uniqueEndF && (rec.idx() == firstContentIdx || rec.idx() == lastContentIdx)) {
 				// Ambiguous "F:" line — FoodSet only if unique first-or-last content line
-				var isAtStart = (rec.idx() == firstContentIdx);
-				var isAtEnd = (rec.idx() == lastContentIdx);
-				if (uniqueEndF && (isAtStart || isAtEnd)) {
-					foodLineConsumer.accept(rec.raw(), rec.lineNo(), /*fromBlock*/false);
-				} else {
-					reactionLineConsumer.accept(rec.raw(), rec.lineNo());
-				}
+				var m = LineRec.F_COLON_ITEMS_P.matcher(rec.raw());
+				result.add(new ClassifiedLine(rec, LineRec.LineType.FOODSET, m.find() ? m.group(1).trim() : ""));
 				continue;
 			}
 			// Default: reaction
-			reactionLineConsumer.accept(rec.raw(), rec.lineNo());
+			result.add(new ClassifiedLine(rec, LineRec.LineType.REACTION, null));
 		}
+		return result;
+	}
 
-		final var reactionNames = new HashSet<String>();
-		final var auxReactions = new HashSet<Reaction>();
-
-		if (!foodItems.isEmpty()) {
-			reactionSystem.getFoods().addAll(foodItems.stream().filter(f -> !f.isEmpty()).map(MoleculeType::valueOf).collect(Collectors.toSet()));
-		}
-
-		if (!reactionLines.isEmpty()) {
-			final var tabbedFormat = reactionNotation.equals(ReactionNotation.Tabbed);
-
-			// collect the explicitly given names first, so that auto-generated names can't collide with them:
-			final var explicitNames = new HashSet<String>();
-			for (var reactionLine : reactionLines) {
-				if (!reactionLine.isBlank()) {
-					var name = explicitReactionName(reactionLine, tabbedFormat);
-					if (name != null && !name.isEmpty())
-						explicitNames.add(name);
-				}
-			}
-
-			var autoNameCount = 0;
-			for (var reactionLine : reactionLines) {
-				if (!reactionLine.isBlank()) {
-					if (isUnnamedReactionLine(reactionLine, tabbedFormat)) { // auto-name any reaction that the user didn't name
-						String autoName;
-						do {
-							autoName = "r" + (++autoNameCount);
-						} while (explicitNames.contains(autoName));
-						reactionLine = autoName + ": " + reactionLine.trim();
-					}
-					var reaction = Reaction.parse(reactionLine, auxReactions, tabbedFormat);
-					if (reactionNames.contains(reaction.getName()))
-						throw new IOException("Multiple reactions have the same name: " + reaction.getName());
-					reactionSystem.getReactions().add(reaction);
-					reactionNames.add(reaction.getName());
-					if (reaction.getCatalystElements().contains(FORMAL_FOOD)) {
-						if (!reactionSystem.getFoods().contains(FORMAL_FOOD))
-							reactionSystem.getFoods().add(FORMAL_FOOD);
-					}
-				}
-			}
-		}
-		return comments.toString();
+	/**
+	 * splits a list of food items, as written, into the items. Items are separated by commas or white space.
+	 * A colon is part of a name, as in C16:0
+	 */
+	private static List<String> splitFoodItems(String items) {
+		return Arrays.stream(items.trim().split("[,\\s]+")).filter(s -> !s.isEmpty()).collect(Collectors.toList());
 	}
 
 	/**

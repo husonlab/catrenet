@@ -140,6 +140,7 @@ public class Reaction implements Comparable<Reaction> {
      * <p>
      * Reactants can be separated by white space or +
      * Products can be separated by white space or +
+     * A + at the end of a name belongs to the name, as in H+, so write 'NAD+ + H+'
      * Catalysts can be separated by white space or , (for or), or all can be separated by & (for 'and')
      *
      * @return the reaction
@@ -212,7 +213,7 @@ public class Reaction implements Comparable<Reaction> {
             endOfReactants = Math.min(endOfReactants, openSquareBracket);
         if (openCurlyBracket != -1)
             endOfReactants = Math.min(endOfReactants, openCurlyBracket);
-        final var reactants = nonEmpty(StringUtils.trimAll(line.substring(colonPos + 1, endOfReactants).trim().split("[+\\s]+")));
+        final var reactants = splitMolecules(line.substring(colonPos + 1, endOfReactants));
 
         final var catalysts = (openSquareBracket == -1 ? FORMAL_FOOD.getName() : line.substring(openSquareBracket + 1, closeSquareBracket).trim()
                 .replaceAll("\\|", ",")
@@ -240,7 +241,7 @@ public class Reaction implements Comparable<Reaction> {
         final var productsString = line.substring(endArrow + 1).trim();
         if (productsString.contains("=>") || productsString.contains("<="))
             throw new IOException("Can't parse reaction, more than one arrow: " + line);
-        final var products = nonEmpty(StringUtils.trimAll(productsString.split("[+\\s]+")));
+        final var products = splitMolecules(productsString);
 
         final var reaction = new Reaction(reactionName);
 
@@ -307,6 +308,32 @@ public class Reaction implements Comparable<Reaction> {
         return reaction;
     }
 
+
+    /**
+     * splits a list of reactants or products into its names and coefficients. These are separated by white space
+     * or by '+'. A '+' at the end of a name, that is, one that is followed by white space or by the end of the list,
+     * belongs to the name, as in H+, NAD+ or Ca++. So 'NAD+ + H+' lists the two molecules NAD+ and H+, whereas
+     * 'a+b' and 'a + b' both list a and b
+     *
+     * @param text the list, as written
+     * @return the names and coefficients
+     */
+    public static String[] splitMolecules(String text) {
+        final var result = new ArrayList<String>();
+        for (var word : text.trim().split("\\s+")) {
+            var end = word.length();
+            while (end > 0 && word.charAt(end - 1) == '+')
+                end--;
+            if (end > 0) { // otherwise the word consists of '+' only and is a separator
+                final var parts = word.substring(0, end).split("\\+");
+                for (var i = 0; i < parts.length; i++) {
+                    if (!parts[i].isEmpty())
+                        result.add(i == parts.length - 1 ? parts[i] + word.substring(end) : parts[i]);
+                }
+            }
+        }
+        return result.toArray(new String[0]);
+    }
 
     /**
      * removes empty strings, which arise when a part of a reaction is left empty
