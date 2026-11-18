@@ -1055,11 +1055,13 @@ public class MainWindowPresenter {
      */
     private static void zoomToFit(ZoomableScrollPane scrollPane, ReactionGraphView graphView) {
         final var margin = 20.0;
+        if (graphView.isEmpty())
+            return; // nothing drawn (yet): there are no node views to measure
         final var viewport = scrollPane.getViewportBounds();
         final var bounds = graphView.getWorld().getBoundsInLocal(); // all of the drawing
-        final var centers = graphView.getBBox(); // node centers only, this is what scaling changes
-        if (viewport.getWidth() <= 2 * margin || viewport.getHeight() <= 2 * margin || bounds.isEmpty() || graphView.isEmpty())
+        if (viewport.getWidth() <= 2 * margin || viewport.getHeight() <= 2 * margin || bounds.isEmpty())
             return;
+        final var centers = graphView.getBBox(); // node centers only, this is what scaling changes
         var factorX = fitFactor(viewport.getWidth() - 2 * margin, bounds.getWidth(), centers.getWidth());
         var factorY = fitFactor(viewport.getHeight() - 2 * margin, bounds.getHeight(), centers.getHeight());
         if (scrollPane.isLockAspectRatio()) {
