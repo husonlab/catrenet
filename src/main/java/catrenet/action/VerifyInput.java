@@ -22,13 +22,9 @@ package catrenet.action;
 import catrenet.io.ModelIO;
 import catrenet.model.ReactionSystem;
 import catrenet.window.MainWindow;
-import catrenet.window.MainWindowController;
-import jloda.fx.util.BasicFX;
 import jloda.fx.window.NotificationManager;
-import jloda.util.IOExceptionWithLineNumber;
 
 import java.io.IOException;
-import java.io.StringReader;
 
 /**
  * verifies the current input
@@ -36,48 +32,68 @@ import java.io.StringReader;
  */
 public class VerifyInput {
     /**
-     * verfies the correctness the current input food set and reactions
+     * verifies the correctness of the current input food set and reactions, and brings the input reaction system up
+     * to date with the text of the two input areas. If the text can't be parsed, the error is reported and the input
+     * reaction system is left as it is
      *
      * @return true, if successful
      */
     public static boolean verify(MainWindow window) {
-        final MainWindowController controller = window.getController();
-
-            final ReactionSystem reactionSystem = window.getDocument().getInputReactionSystem();
-            reactionSystem.clear();
-
-        try {
-            ModelIO.read(reactionSystem, new StringReader("Food:\n" + controller.getInputFoodTextArea().getText()), window.getDocument().getReactionNotation());
-        } catch (IOException ex) {
-            if (ex instanceof IOExceptionWithLineNumber) {
-                NotificationManager.showError(ex.getMessage());
-                BasicFX.gotoAndSelectLine(window.getController().getInputFoodTextArea(), ((IOExceptionWithLineNumber) ex).getLineNumber(), -1);
-            } else NotificationManager.showError(ex.getMessage());
+        final var error = update(window);
+        if (error != null) {
+            NotificationManager.showError(error);
             return false;
         }
 
-        try {
-            ModelIO.read(reactionSystem, new StringReader("Reactions:\n" + controller.getInputTextArea().getText()), window.getDocument().getReactionNotation());
-        } catch (IOException ex) {
-            if (ex instanceof IOExceptionWithLineNumber) {
-                NotificationManager.showError(ex.getMessage());
-                BasicFX.gotoAndSelectLine(window.getController().getInputTextArea(), ((IOExceptionWithLineNumber) ex).getLineNumber(), -1);
-            } else
-                NotificationManager.showError(ex.getMessage());
-            return false;
+        noteInhibitions(window);
+        return true;
+    }
+
+    /**
+     * if the input reaction system contains inhibitions, reports once per document that some computations ignore them
+     */
+    public static void noteInhibitions(MainWindow window) {
+        final ReactionSystem reactionSystem = window.getDocument().getInputReactionSystem();
+        reactionSystem.updateIsInhibitorsPresent();
+        if (!window.getDocument().isWarnedAboutInhibitions() && reactionSystem.isInhibitorsPresent()) {
+            final String message = "Input catalytic reaction system contains inhibitions. These are ignored in the computation of maxCAF, maxRAF and maxPseudoRAF";
+            window.getLogStream().println(message);
+            NotificationManager.showInformation(message);
+            window.getDocument().setWarnedAboutInhibitions(true);
         }
-            // final String foodString = ModelIO.getFoodString(reactionSystem, window.getDocument().getReactionNotation());
+    }
 
-            //controller.getInputTextArea().setText(ModelIO.toString(model, false, window.getDocument().getReactionNotation(), window.getDocument().getArrowNotation()));
+    /**
+     * brings the input reaction system up to date with the text of the two input areas, without reporting anything.
+     * Nothing is done if the text has not changed since it was last parsed. If the text can't be parsed, as is the
+     * case while a reaction is being typed, then nothing is changed
+     *
+     * @return true, if the text could be parsed
+     */
+    public static boolean sync(MainWindow window) {
+        return !window.getDocument().isInputTextChanged() || update(window) == null;
+    }
 
-            reactionSystem.updateIsInhibitorsPresent();
-            if (!window.getDocument().isWarnedAboutInhibitions() && reactionSystem.isInhibitorsPresent()) {
-                final String message = "Input catalytic reaction system contains inhibitions. These are ignored in the computation of maxCAF, maxRAF and maxPseudoRAF";
-                window.getLogStream().println(message);
-                NotificationManager.showInformation(message);
-                window.getDocument().setWarnedAboutInhibitions(true);
-            }
-
-            return true;
+    /**
+     * parses the text of the two input areas and, if that succeeds, replaces the content of the input reaction
+     * system by the result, unless they are the same already
+     *
+     * @return null, if successful, otherwise the error message
+     */
+    public static String update(MainWindow window) {
+        final var controller = window.getController();
+        final ReactionSystem parsed;
+        try {
+            parsed = ModelIO.parse(controller.getInputFoodTextArea().getText(), controller.getInputTextArea().getText(), window.getDocument().getReactionNotation());
+        } catch (IOException ex) {
+            return ex.getMessage();
+        }
+        final var reactionSystem = window.getDocument().getInputReactionSystem();
+        if (!reactionSystem.getFoods().equals(parsed.getFoods()))
+            reactionSystem.getFoods().setAll(parsed.getFoods());
+        if (!reactionSystem.getReactions().equals(parsed.getReactions()))
+            reactionSystem.getReactions().setAll(parsed.getReactions());
+        window.getDocument().setInputTextChanged(false);
+        return null;
     }
 }

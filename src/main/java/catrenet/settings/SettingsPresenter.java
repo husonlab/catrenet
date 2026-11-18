@@ -33,10 +33,12 @@ import jloda.fx.util.BasicFX;
 import jloda.fx.util.ClipboardUtils;
 import jloda.fx.util.ProgramProperties;
 import jloda.fx.util.RunAfterAWhile;
+import jloda.fx.window.NotificationManager;
 import jloda.util.NumberUtils;
 import jloda.util.Pair;
 import jloda.util.StringUtils;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -255,16 +257,26 @@ public class SettingsPresenter {
 		final var changed = (reactionNotation != null && reactionNotation != mainWindow.getDocument().getReactionNotation())
 							|| (arrowNotation != null && arrowNotation != mainWindow.getDocument().getArrowNotation());
 		if (changed) {
+			final var previousNotation = mainWindow.getDocument().getReactionNotation();
 			if (reactionNotation != null)
 				mainWindow.getDocument().setReactionNotation(reactionNotation);
 			if (arrowNotation != null)
 				mainWindow.getDocument().setArrowNotation(arrowNotation);
-			// rewrite input tab:
-			mainWindow.getController().getInputTextArea().setText(ModelIO.toString(mainWindow.getInputReactionSystem(), false,
-					mainWindow.getDocument().getReactionNotation(), mainWindow.getDocument().getArrowNotation()));
-			var foodString = ModelIO.getFoodString(mainWindow.getInputReactionSystem(), mainWindow.getDocument().getReactionNotation());
 
-			mainWindow.getController().getInputFoodTextArea().setText(foodString);
+			// rewrite the input in the new notation. This works on the text as typed, not on the reaction system that was
+			// last parsed from it, and it keeps comments, blank lines and coefficients
+			final var controller = mainWindow.getController();
+			if (!controller.getInputTextArea().getText().isBlank() || !controller.getInputFoodTextArea().getText().isBlank()) {
+				try {
+					final var reactionsText = ModelIO.reformat(controller.getInputTextArea().getText(), previousNotation,
+							mainWindow.getDocument().getReactionNotation(), mainWindow.getDocument().getArrowNotation());
+					final var foodText = ModelIO.reformatFood(controller.getInputFoodTextArea().getText(), mainWindow.getDocument().getReactionNotation());
+					controller.getInputTextArea().setText(reactionsText);
+					controller.getInputFoodTextArea().setText(foodText);
+				} catch (IOException ex) { // leave the text as it is, so that nothing that was typed is lost
+					NotificationManager.showWarning("Input not rewritten in the new notation, because it contains an error: " + ex.getMessage());
+				}
+			}
 			mainWindow.getTabManager().clearAll();
 		}
 	}

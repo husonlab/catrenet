@@ -23,22 +23,16 @@ import catrenet.action.ImportWimsFormat;
 import catrenet.action.NewWindow;
 import catrenet.view.ReactionGraphView;
 import catrenet.action.VerifyInput;
-import catrenet.settings.ArrowNotation;
 import catrenet.settings.ReactionNotation;
 import catrenet.window.MainWindow;
 import jloda.fx.util.RecentFilesManager;
 import jloda.fx.window.MainWindowManager;
 import jloda.fx.window.NotificationManager;
 import jloda.util.FileUtils;
-import jloda.util.Pair;
-import jloda.util.StringUtils;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.StringReader;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.function.Consumer;
 
 /**
@@ -63,60 +57,54 @@ public class FileOpener implements Consumer<String> {
 
         try {
             final ArrayList<String> inputLines;
-
-            final Pair<ReactionNotation, ArrowNotation> notation;
+            final boolean imported;
 
             if (ImportWimsFormat.isInWimsFormat(fileName)) {
                 inputLines = ImportWimsFormat.importToString(fileName);
-				notation = ReactionNotation.detectNotation(inputLines);
 				window.getDocument().setFileName(FileUtils.getFileWithNewUniqueName(FileUtils.replaceFileSuffix(fileName, ".crs")).getPath());
-				window.getDocument().setDirty(true);
+				imported = true;
             } else {
 				inputLines = FileUtils.getLinesFromFile(fileName);
 				window.getDocument().setFileName(title);
 				var lines = FileUtils.getFirstLinesFromFile(new File(fileName), 10);
                 if (lines == null)
 					throw new IOException("Can't read file: " + title);
-                notation = ReactionNotation.detectNotation(inputLines); // all lines, the file may start with many comment lines
+				imported = false;
             }
 
-            if (notation == null) {
+            // all lines are considered, the file may start with many comment lines
+            if (ReactionNotation.detectNotation(inputLines) == null) {
                 throw new IOException("Couldn't detect 'full', 'sparse' or 'tabbed' file format");
             }
 
-			try (var r = new BufferedReader(new StringReader(StringUtils.toString(inputLines, "\n")))) {
-				reactionSystem.clear();
-				var leadingComments = ModelIO.read(window.getInputReactionSystem(), r, notation.getFirst());
+			// the text is shown as it is written in the file, so that saving it keeps comments, coefficients and formatting
+			var text = ModelIO.split(inputLines);
+			window.getController().getInputFoodTextArea().setText(text.food());
+			window.getController().getInputTextArea().setText(text.reactions());
+			window.getDocument().setFoodLast(text.foodLast());
+			window.getDocument().setWindowsLineEnds(!imported && FileUtils.determineEndOfLinesBytes(fileName) == 2);
+			window.getDocument().setDirty(imported); // an imported file has not yet been saved in CRS format
 
-				window.getController().getInputTextArea().setText((!leadingComments.isEmpty() ? leadingComments + "\n" : "") + ModelIO.toString(window.getInputReactionSystem(), false, window.getDocument().getReactionNotation(), window.getDocument().getArrowNotation()));
-				var food = ModelIO.getFoodString(window.getInputReactionSystem(), window.getDocument().getReactionNotation());
+			if (fileName.equals(title))
+				RecentFilesManager.getInstance().insertRecentFile(fileName);
 
-				window.getController().getInputFoodTextArea().setText(food);
-
+			final var error = VerifyInput.update(window);
+			if (error == null) {
 				var infoString = "\nRead " + reactionSystem.size() + " reactions" + (reactionSystem.getNumberOfTwoWayReactions() > 0 ? " (" + reactionSystem.getNumberOfTwoWayReactions() + " two-way)" : "")
 								 + " and " + reactionSystem.getFoods().size() + " food items from file: " + FileUtils.getFileNameWithoutPath(title);
 
-                NotificationManager.showInformation(infoString);
+				NotificationManager.showInformation(infoString);
+				window.getLogStream().println(infoString);
 
-                window.getLogStream().println(infoString);
-                // window.getLogStream().println("Input format:   " + pair.getFirst());
-                // window.getLogStream().println("Display format: " + window.getDocument().getReactionNotation());
-				if (fileName.equals(title))
-					RecentFilesManager.getInstance().insertRecentFile(fileName);
+				VerifyInput.noteInhibitions(window);
+			} else { // the text is shown, so that the error can be corrected
+				var errorString = "File '" + FileUtils.getFileNameWithoutPath(title) + "' contains an error: " + error;
+				NotificationManager.showError(errorString);
+				window.getLogStream().println("\n" + errorString);
+			}
 
-                VerifyInput.verify(window);
-
-                window.getReactionGraphView().setLayoutType(ReactionGraphView.LayoutType.ForceDirected); // a newly opened file is first drawn with the force-directed layout
-            }
-
+			window.getReactionGraphView().setLayoutType(ReactionGraphView.LayoutType.ForceDirected); // a newly opened file is first drawn with the force-directed layout
         } catch (Exception e) {
-            if (false) { // here we need to drop the text into a window and highlight the error
-                try {
-					var inputLines = FileUtils.getLinesFromFile(fileName);
-					window.getController().getInputTextArea().setText(StringUtils.toString(inputLines, "\n"));
-				} catch (IOException ignored) {
-                }
-            }
             NotificationManager.showError("Open file '" + fileName + "' failed: " + e.getMessage());
         }
     }

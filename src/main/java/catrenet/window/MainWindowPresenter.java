@@ -64,7 +64,6 @@ import jloda.util.StringUtils;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.StringReader;
 import java.io.StringWriter;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -106,34 +105,22 @@ public class MainWindowPresenter {
                 algorithmsRunning.set(algorithmsRunning.get() - 1);
         };
 
-        controller.getInputTextArea().undoableProperty().addListener((c, o, n) -> {
-            if (n)
-                mainWindow.getDocument().setDirty(true);
-        });
-        controller.getInputTextArea().focusedProperty().addListener((v, o, n) -> {
-            if (!n && controller.getInputFoodTextArea().isUndoable()) {
-                try {
-                    ModelIO.read(mainWindow.getDocument().getInputReactionSystem(), new StringReader("Reactions:\n" + controller.getInputTextArea().getText()), mainWindow.getDocument().getReactionNotation());
-                } catch (IOException e) {
-                    NotificationManager.showWarning("Failed to read reaction notation");
-                }
-            }
-        });
+        // Save writes the text of the two input areas as typed, so any change of the text is a change of the document:
+        final ChangeListener<String> textListener = (v, o, n) -> {
+            mainWindow.getDocument().setDirty(true);
+            mainWindow.getDocument().setInputTextChanged(true);
+        };
+        controller.getInputTextArea().textProperty().addListener(textListener);
+        controller.getInputFoodTextArea().textProperty().addListener(textListener);
 
-        controller.getInputFoodTextArea().undoableProperty().addListener((c, o, n) -> {
-            if (n)
-                mainWindow.getDocument().setDirty(true);
-        });
-        controller.getInputFoodTextArea().focusedProperty().addListener((v, o, n) -> {
-            if (!n && controller.getInputFoodTextArea().isUndoable()) {
-                mainWindow.getInputReactionSystem().getFoods().clear();
-                try {
-                    ModelIO.read(mainWindow.getInputReactionSystem(), new StringReader("Food:\n" + controller.getInputFoodTextArea().getText()), mainWindow.getDocument().getReactionNotation());
-                } catch (IOException e) {
-                    Basic.caught(e);
-                }
-            }
-        });
+        // when the user leaves an input area, bring the input reaction system up to date with the text, if the text
+        // can be parsed. This is not done while a computation is running on the input reaction system
+        final ChangeListener<Boolean> focusListener = (v, o, n) -> {
+            if (!n && algorithmsRunning.get() == 0)
+                VerifyInput.sync(mainWindow);
+        };
+        controller.getInputTextArea().focusedProperty().addListener(focusListener);
+        controller.getInputFoodTextArea().focusedProperty().addListener(focusListener);
 
         RecentFilesManager.getInstance().setFileOpener(FileOpenManager.getFileOpener());
         RecentFilesManager.getInstance().setupMenu(controller.getRecentFilesMenu());

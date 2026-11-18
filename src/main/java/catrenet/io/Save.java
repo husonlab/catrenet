@@ -40,12 +40,25 @@ import java.io.IOException;
  */
 public class Save {
     /**
-     * save file
+     * save a reaction system to a file, in the notation that is used for output
      *
 	 */
     public static void apply(File file, MainWindow window, ReactionSystem reactionSystem) throws IOException {
         try (BufferedWriter w = new BufferedWriter(new FileWriter(file))) {
             ModelIO.write(reactionSystem, w, true, window.getDocument().getReactionNotation(), window.getDocument().getArrowNotation());
+        }
+    }
+
+    /**
+     * save the input to a file. The text of the food and reactions input areas is written as typed, so that comments,
+     * coefficients and the formatting are kept. The text is also written if it currently contains an error.
+     * A file that was opened with Windows line ends is written with them again
+     */
+    public static void saveInput(File file, MainWindow window) throws IOException {
+        final var controller = window.getController();
+        final var content = ModelIO.compose(controller.getInputFoodTextArea().getText(), controller.getInputTextArea().getText(), window.getDocument().isFoodLast());
+        try (BufferedWriter w = new BufferedWriter(new FileWriter(file))) {
+            w.write(window.getDocument().isWindowsLineEnds() ? content.replace("\n", "\r\n") : content);
         }
     }
 
@@ -73,7 +86,7 @@ public class Save {
 
         if (selectedFile != null) {
             try {
-                apply(selectedFile, window, window.getInputReactionSystem());
+                saveInput(selectedFile, window);
                 window.getDocument().setFileName(selectedFile.getPath());
                 FileChooserManager.rememberDirectory(selectedFile, "SaveFileDir");
                 NotificationManager.showInformation("Saved to file: " + selectedFile);

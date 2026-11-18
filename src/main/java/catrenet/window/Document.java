@@ -32,6 +32,9 @@ public class Document {
     private final StringProperty fileName = new SimpleStringProperty("Untitled");
     private final BooleanProperty dirty = new SimpleBooleanProperty(false);
     private final BooleanProperty warnedAboutInhibitions = new SimpleBooleanProperty(false);
+    private boolean foodLast = false; // in the file, the food lines come after the reactions, and are saved there again
+    private boolean windowsLineEnds = false; // the file uses Windows line ends, and is saved with them again
+    private boolean inputTextChanged = false; // the input text has changed since the input reaction system was last parsed from it
 
     private final ObservableMap<String, ReactionSystem> reactionSystems = FXCollections.observableHashMap();
     private final ObjectProperty<Graph> reactionDependencyNetwork = new SimpleObjectProperty<>(this, "reactionDependencyNetwork");
@@ -90,6 +93,30 @@ public class Document {
 
     public void setFileName(String fileName) {
         this.fileName.set(fileName);
+    }
+
+    public boolean isFoodLast() {
+        return foodLast;
+    }
+
+    public void setFoodLast(boolean foodLast) {
+        this.foodLast = foodLast;
+    }
+
+    public boolean isWindowsLineEnds() {
+        return windowsLineEnds;
+    }
+
+    public void setWindowsLineEnds(boolean windowsLineEnds) {
+        this.windowsLineEnds = windowsLineEnds;
+    }
+
+    public boolean isInputTextChanged() {
+        return inputTextChanged;
+    }
+
+    public void setInputTextChanged(boolean inputTextChanged) {
+        this.inputTextChanged = inputTextChanged;
     }
 
     public ReactionNotation getReactionNotation() {

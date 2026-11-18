@@ -31,6 +31,7 @@ import java.io.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -42,6 +43,16 @@ import static catrenet.io.LineRec.FOOD_BLOCK_START_P;
  */
 public class ModelIO {
 	public static final MoleculeType FORMAL_FOOD = MoleculeType.valueOf("$");
+
+	/**
+	 * the text of the two input areas: the food items and the reactions, each as written
+	 *
+	 * @param food      the content of the food input area
+	 * @param reactions the content of the reactions input area
+	 * @param foodLast  in the file, the food lines come after the reactions
+	 */
+	public record InputText(String food, String reactions, boolean foodLast) {
+	}
 
 	/**
 	 * a line of the input, the kind of line that it is, and for a food line the food items that it lists, as written
@@ -136,6 +147,24 @@ public class ModelIO {
 			reactionSystem.getReactions().addAll(reactions);
 		}
 		return comments.toString();
+	}
+
+	/**
+	 * parses the text of the two input areas
+	 *
+	 * @param foodText        the content of the food input area
+	 * @param reactionsText   the content of the reactions input area
+	 * @param defaultNotation the notation to assume, if the reactions text does not show which notation it uses
+	 * @return the reaction system
+	 */
+	public static ReactionSystem parse(String foodText, String reactionsText, ReactionNotation defaultNotation) throws IOException {
+		final var reactionSystem = new ReactionSystem();
+		reactionSystem.getFoods().addAll(parseFoodText(foodText).stream().map(MoleculeType::valueOf).collect(Collectors.toSet()));
+
+		// the text is kept as typed, so its notation need not be the one that is used for output:
+		final var notation = ReactionNotation.detectNotation(Arrays.asList(reactionsText.split("\\R")));
+		read(reactionSystem, new StringReader("Reactions:\n" + reactionsText), notation != null ? notation.getFirst() : defaultNotation);
+		return reactionSystem;
 	}
 
 	/**
@@ -248,6 +277,224 @@ public class ModelIO {
 	}
 
 	/**
+	 * gets the food items that are listed in the food input area. Each line lists items that are separated by commas
+	 * or white space. A leading Food:, FoodSet: or F: is ignored, and so are lines that start with #
+	 *
+	 * @param foodText the content of the food input area
+	 * @return the names of the food items, in the order of their first appearance
+	 * @throws IOException if a line contains an arrow, such a line is a reaction
+	 */
+	public static List<String> parseFoodText(String foodText) throws IOException {
+		var result = new LinkedHashSet<String>();
+		for (var line : foodText.split("\\R")) {
+			var rec = new LineRec(0, line);
+			if (rec.isContent()) {
+				if (rec.containsArrow())
+					throw new IOException("Food input contains a reaction: " + rec.trimmed());
+				result.addAll(splitFoodItems(foodItemsOfLine(line)));
+			}
+		}
+		return new ArrayList<>(result);
+	}
+
+	/**
+	 * gets the food items of a line of the food input area, as written, without any leading Food:, FoodSet: or F:
+	 */
+	private static String foodItemsOfLine(String line) {
+		for (var pattern : List.of(FOOD_BLOCK_START_P, LineRec.F_COLON_ITEMS_P, LineRec.FOOD_SIMPLE_ITEMS_P)) {
+			var m = pattern.matcher(line);
+			if (m.find())
+				return m.group(1).trim();
+		}
+		return line.trim();
+	}
+
+	/**
+	 * splits the lines of a file into the text of the food input area and the text of the reactions input area.
+	 * Nothing is rewritten: comments and blank lines stay where they are, and food items and reactions are kept as
+	 * written. Only the food lines are taken out, and their Food: is dropped
+	 *
+	 * @param lines the lines of a file
+	 * @return the food text and the reactions text
+	 */
+	public static InputText split(List<String> lines) {
+		var food = new ArrayList<String>();
+		var reactions = new ArrayList<String>();
+
+		var onlyCommentsSoFar = true; // only comment and blank lines so far
+		var skipBlank = false; // skip the blank line that separates the food lines from what follows
+		LineRec.LineType first = null; // of the food lines and reactions
+		LineRec.LineType last = null;
+		for (var classified : classify(lines)) {
+			var type = classified.type();
+			if (type == LineRec.LineType.FOODSET || type == LineRec.LineType.REACTION) {
+				if (first == null)
+					first = type;
+				last = type;
+			}
+			switch (type) {
+				case FOODSET -> {
+					if (!classified.foodItems().isEmpty())
+						food.add(classified.foodItems());
+					if (onlyCommentsSoFar && !reactions.isEmpty() && !reactions.get(reactions.size() - 1).isBlank())
+						reactions.add(""); // keeps the comments at the top of the file above the food line
+					skipBlank = true;
+				}
+				case BLANK -> {
+					if (skipBlank)
+						skipBlank = false;
+					else
+						reactions.add(classified.rec().raw());
+				}
+				default -> {
+					if (type != LineRec.LineType.COMMENT)
+						onlyCommentsSoFar = false;
+					skipBlank = false;
+					reactions.add(classified.rec().raw());
+				}
+			}
+		}
+		return new InputText(String.join("\n", food), String.join("\n", trimBlankLines(reactions)),
+				first == LineRec.LineType.REACTION && last == LineRec.LineType.FOODSET);
+	}
+
+	/**
+	 * puts the text of the food input area and the text of the reactions input area together, as the content of a
+	 * file. Both are written as typed. Each line of food items is written with a leading Food:. The food lines come
+	 * first, but below any comments that the reactions text starts with, if these are followed by a blank line.
+	 * This is the inverse of split()
+	 *
+	 * @param foodText      the content of the food input area
+	 * @param reactionsText the content of the reactions input area
+	 * @param foodLast      write the food lines after the reactions, as some files have them
+	 * @return the content of the file
+	 */
+	public static String compose(String foodText, String reactionsText, boolean foodLast) {
+		var reactions = trimBlankLines(Arrays.asList(reactionsText.split("\\R", -1)));
+
+		var food = new ArrayList<String>();
+		var hasFoodLine = false;
+		for (var line : foodText.split("\\R")) {
+			var rec = new LineRec(0, line);
+			if (rec.isComment() || rec.containsArrow())
+				food.add(line); // not a line of food items, written as typed
+			else if (!rec.isBlank()) {
+				var items = foodItemsOfLine(line);
+				if (!items.isEmpty()) {
+					food.add("Food: " + items);
+					hasFoodLine = true;
+				}
+			}
+		}
+		if (!hasFoodLine)
+			food.add("Food:");
+
+		// the first line that is not blank, not a comment and not the line 'Reactions:'
+		var firstContent = 0;
+		while (firstContent < reactions.size() && !isContentLine(reactions.get(firstContent)))
+			firstContent++;
+
+		final int foodPosition; // number of lines of the reactions text that are written before the food lines
+		if (firstContent == reactions.size())
+			foodPosition = reactions.size(); // only comments
+		else if (foodLast)
+			foodPosition = reactions.size();
+		else if (!new LineRec(0, reactions.get(firstContent)).endsFoodBlock())
+			foodPosition = reactions.size(); // not a reaction, would be taken to be a further food line if it came next
+		else {
+			var lastBlank = firstContent - 1;
+			while (lastBlank >= 0 && !reactions.get(lastBlank).isBlank())
+				lastBlank--;
+			foodPosition = lastBlank + 1; // comments that are directly above the first reaction stay with it
+		}
+
+		var result = new ArrayList<>(reactions.subList(0, foodPosition));
+		if (foodPosition == reactions.size() && foodPosition > 0)
+			result.add("");
+		result.addAll(food);
+		if (foodPosition < reactions.size()) {
+			result.add("");
+			result.addAll(reactions.subList(foodPosition, reactions.size()));
+		}
+		return String.join("\n", result) + "\n";
+	}
+
+	/**
+	 * rewrites the reactions in the text of the reactions input area in the given notation. Comments and blank lines
+	 * stay where they are, and coefficients are kept
+	 *
+	 * @param reactionsText    the content of the reactions input area
+	 * @param defaultNotation  the notation to assume, if the reactions text does not show which notation it uses
+	 * @param reactionNotation the notation to use
+	 * @param arrowNotation    the arrows to use
+	 * @return the rewritten text
+	 * @throws IOException if the text can't be parsed
+	 */
+	public static String reformat(String reactionsText, ReactionNotation defaultNotation, ReactionNotation reactionNotation, ArrowNotation arrowNotation) throws IOException {
+		final var reactions = parse("", reactionsText, defaultNotation).getReactions().iterator();
+
+		final var lines = new ArrayList<String>();
+		lines.add("Reactions:"); // as in parse(), so that the lines are classified in the same way
+		lines.addAll(Arrays.asList(reactionsText.split("\\R", -1)));
+
+		final var result = new ArrayList<String>();
+		for (var classified : classify(lines).subList(1, lines.size())) {
+			if (classified.type() == LineRec.LineType.REACTION) {
+				if (!reactions.hasNext())
+					throw new IOException("Can't rewrite reactions");
+				result.add(toString(reactions.next(), reactionNotation, arrowNotation, true));
+			} else
+				result.add(classified.rec().raw());
+		}
+		if (reactions.hasNext())
+			throw new IOException("Can't rewrite reactions");
+		return String.join("\n", result);
+	}
+
+	/**
+	 * rewrites the text of the food input area in the given notation, in which food items are separated either by
+	 * commas or by spaces. The items stay on their lines and in their order
+	 *
+	 * @param foodText         the content of the food input area
+	 * @param reactionNotation the notation to use
+	 * @return the rewritten text
+	 * @throws IOException if the text can't be parsed
+	 */
+	public static String reformatFood(String foodText, ReactionNotation reactionNotation) throws IOException {
+		parseFoodText(foodText); // reports a line that is not a list of food items
+
+		final var result = new ArrayList<String>();
+		for (var line : foodText.split("\\R", -1)) {
+			if (new LineRec(0, line).isContent())
+				result.add(String.join(reactionNotation == ReactionNotation.Full ? ", " : " ", splitFoodItems(foodItemsOfLine(line))));
+			else
+				result.add(line);
+		}
+		return String.join("\n", result);
+	}
+
+	/**
+	 * is this line not blank, not a comment and not the line 'Reactions:'?
+	 */
+	private static boolean isContentLine(String line) {
+		var rec = new LineRec(0, line);
+		return rec.isContent() && !rec.trimmed().equalsIgnoreCase("reactions:");
+	}
+
+	/**
+	 * removes blank lines from the start and the end of a list of lines
+	 */
+	private static List<String> trimBlankLines(List<String> lines) {
+		var from = 0;
+		while (from < lines.size() && lines.get(from).isBlank())
+			from++;
+		var to = lines.size();
+		while (to > from && lines.get(to - 1).isBlank())
+			to--;
+		return new ArrayList<>(lines.subList(from, to));
+	}
+
+	/**
 	 * does the given reaction line lack a leading reaction name?
 	 * A line counts as unnamed if it has an arrow, but no colon in front of the arrow.
 	 * Lines without an arrow are left alone, so that Reaction.parse() can report the real problem
@@ -344,6 +591,15 @@ public class ModelIO {
 	}
 
 	public static String toString(Reaction reaction, ReactionNotation reactionNotation, ArrowNotation arrowNotation) {
+		return toString(reaction, reactionNotation, arrowNotation, false);
+	}
+
+	/**
+	 * write a reaction
+	 *
+	 * @param includeCoefficients write the coefficients of reactants and products, where they differ from 1
+	 */
+	public static String toString(Reaction reaction, ReactionNotation reactionNotation, ArrowNotation arrowNotation, boolean includeCoefficients) {
 		final String arrow;
 		switch (reaction.getDirection()) {
 			default:
@@ -358,17 +614,25 @@ public class ModelIO {
 				break;
 		}
 
+		final String reactantString;
+		final String productString;
+		if (includeCoefficients) {
+			reactantString = reaction.getReactants().stream().map(m -> (reaction.getReactantCoefficient(m) != 1 ? reaction.getReactantCoefficient(m) + " " : "") + m.getName()).collect(Collectors.joining(" + "));
+			productString = reaction.getProducts().stream().map(m -> (reaction.getProductCoefficient(m) != 1 ? reaction.getProductCoefficient(m) + " " : "") + m.getName()).collect(Collectors.joining(" + "));
+		} else {
+			reactantString = StringUtils.toString(reaction.getReactants(), " + ");
+			productString = StringUtils.toString(reaction.getProducts(), " + ");
+		}
+
 		var catalystFree = reaction.getCatalysts().equals(FORMAL_FOOD.getName());
 		if (reactionNotation == ReactionNotation.Tabbed) {
 			return String.format("%s\t%s %s %s\t%s%s",
-					reaction.getName(), StringUtils.toString(reaction.getReactants(), " + "),
-					arrow, StringUtils.toString(reaction.getProducts(), " + "), (catalystFree ? "" : reaction.getCatalysts()),
+					reaction.getName(), reactantString,
+					arrow, productString, (catalystFree ? "" : reaction.getCatalysts()),
 					(reaction.getInhibitions().isEmpty() ? "" : "\t" + StringUtils.toString(reaction.getInhibitions(), " ")));
 		} else {
-			var reactantString = StringUtils.toString(reaction.getReactants(), " + ");
 			var catalystString = (catalystFree ? "" : "[%s]".formatted((reactionNotation == ReactionNotation.Full ? reaction.getCatalysts() : reaction.getCatalysts().replaceAll("\\s*,\\s*", " "))));
 			var inhibitorString = (reaction.getInhibitions().isEmpty() ? " " : " {" + StringUtils.toString(reaction.getInhibitions(), reactionNotation == ReactionNotation.Full ? "," : " ") + "} ");
-			var productString = StringUtils.toString(reaction.getProducts(), " + ");
 			return String.format("%s : %s %s%s%s %s", reaction.getName(), reactantString, catalystString, inhibitorString, arrow, productString);
 		}
 	}
