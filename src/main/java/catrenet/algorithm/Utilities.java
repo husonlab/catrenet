@@ -65,12 +65,19 @@ public class Utilities {
     }
 
     /**
-     * filter reactions to only keep those that can be run given the current food
+     * filter reactions to only keep those that can be run given the current food. Inhibitions are ignored
      *
      * @return filtered reactions
      */
     public static Set<Reaction> filterReactions(Collection<MoleculeType> food, Collection<Reaction> reactions) {
-        return reactions.stream().filter(r -> r.isCatalyzedAndUninhibitedAndHasAllReactants(food, r.getDirection())).collect(Collectors.toSet());
+        return reactions.stream().filter(r -> r.isCatalyzedAndHasAllReactants(food, r.getDirection())).collect(Collectors.toSet());
+    }
+
+    /**
+     * the molecules that a reaction provides when it runs: its products (forward), its reactants (reverse), or both (two-way)
+     */
+    public static Set<MoleculeType> outputs(Reaction reaction) {
+        return addAllMentionedProducts(Collections.emptySet(), Collections.singleton(reaction));
     }
 
     /**

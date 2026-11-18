@@ -22,6 +22,7 @@ package catrenet.algorithm;
 import catrenet.model.MoleculeType;
 import catrenet.model.Reaction;
 import catrenet.model.ReactionSystem;
+import catrenet.view.EdgeType;
 import catrenet.window.MainWindow;
 import jloda.fx.util.AService;
 import jloda.fx.window.NotificationManager;
@@ -82,7 +83,7 @@ public class ComputeMoleculeDependencies implements IDescribed {
 		var ancestors = new HashSet<Node>();
 		var count = 0;
 		for (var b : allMolecules) {
-			progress.setSubtask("%,d of %,d".formatted(++count, allFood.size()));
+			progress.setSubtask("%,d of %,d".formatted(++count, allMolecules.size()));
 			var bNode = moleculeNodeMap.get(b);
 			ancestors.clear();
 			collectAllAncestors(bNode, ancestors);
@@ -91,7 +92,7 @@ public class ComputeMoleculeDependencies implements IDescribed {
 					var aNode = moleculeNodeMap.get(a);
 					if (!ancestors.contains(aNode)) {
 						if (!isFoodGenerated(allFood, allReactions, b, a)) {
-							graph.newEdge(aNode, bNode);
+							graph.newEdge(aNode, bNode, EdgeType.Association); // the network view needs an edge type
 						}
 					}
 				}
@@ -129,12 +130,12 @@ public class ComputeMoleculeDependencies implements IDescribed {
 	public static void run(MainWindow mainWindow) {
 		var service = new AService<Graph>(mainWindow.getStatusPane());
 		service.setCallable(() -> apply(service.getProgressListener(), mainWindow.getInputReactionSystem(), null));
-		service.setOnScheduled(e -> mainWindow.getDocument().setReactionDependencyNetwork(null));
+		service.setOnScheduled(e -> mainWindow.getDocument().setMoleculeDependencyNetwork(null));
 		service.setOnFailed(e -> NotificationManager.showError(service.getException().getMessage()));
 		service.setOnCancelled(e -> NotificationManager.showWarning("User canceled compute molecule dependencies"));
 		service.setOnSucceeded(a -> {
 			var graph = service.getValue();
-			mainWindow.getDocument().setReactionDependencyNetwork(graph);
+			mainWindow.getDocument().setMoleculeDependencyNetwork(graph);
 			final var textArea = mainWindow.getTabManager().getTextTab("Molecule dependencies", null).getTextArea();
 			var buf = new StringBuilder();
 			buf.append("# Molecule dependencies (%,d):%n".formatted(graph.getNumberOfEdges()));

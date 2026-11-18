@@ -87,10 +87,18 @@ public class Reaction implements Comparable<Reaction> {
     }
 
 
+    /**
+     * can this reaction run on the given molecules, that is, are all its reactants (in the given direction) and at
+     * least one of its catalysts present? Inhibitions are ignored
+     */
+    public boolean isCatalyzedAndHasAllReactants(Collection<MoleculeType> molecules, Direction direction) {
+        return (((direction == Direction.forward || direction == Direction.both) && molecules.containsAll(getReactants()))
+                || ((direction == Direction.reverse || direction == Direction.both) && molecules.containsAll(getProducts())))
+               && (getCatalysts().length() == 0 || getCatalystConjunctions().stream().map(m -> MoleculeType.valuesOf(m.getName().split("&"))).anyMatch(molecules::containsAll));
+    }
+
     public boolean isCatalyzedAndUninhibitedAndHasAllReactants(Collection<MoleculeType> food, Direction direction) {
-        return (((direction == Direction.forward || direction == Direction.both) && food.containsAll(getReactants()))
-                || ((direction == Direction.reverse || direction == Direction.both) && food.containsAll(getProducts())))
-               && (getCatalysts().length() == 0 || getCatalystConjunctions().stream().map(m -> MoleculeType.valuesOf(m.getName().split("&"))).anyMatch(food::containsAll))
+        return isCatalyzedAndHasAllReactants(food, direction)
                && (getInhibitions().size() == 0 || getInhibitions().stream().noneMatch(food::contains));
     }
 
@@ -98,7 +106,7 @@ public class Reaction implements Comparable<Reaction> {
         return (((direction == Direction.forward || direction == Direction.both) && foodForReactants.containsAll(getReactants()))
                 || ((direction == Direction.reverse || direction == Direction.both) && foodForReactants.containsAll(getProducts())))
                && (getCatalysts().length() == 0 || getCatalystConjunctions().stream().map(m -> MoleculeType.valuesOf(m.getName().split("&"))).anyMatch(foodForCatalysts::containsAll))
-               && (getInhibitions().size() == 0 || getInhibitions().stream().noneMatch(foodForReactants::contains));
+               && (getInhibitions().size() == 0 || getInhibitions().stream().noneMatch(foodForInhibitors::contains));
     }
 
     public boolean isHasAllReactants(Collection<MoleculeType> food, Direction direction) {
@@ -354,12 +362,15 @@ public class Reaction implements Comparable<Reaction> {
             case reverse -> {
                 var reverse = new Reaction(Reaction.this.name, this);
                 reverse.swapReactantsAndProducts();
+                reverse.setDirection(Direction.forward); // reactants and products have been swapped, so this now runs forward
                 yield List.of(reverse);
             }
             case both -> {
                 var forward = new Reaction(Reaction.this.name + "[+]", this);
+                forward.setDirection(Direction.forward);
                 var reverse = new Reaction(Reaction.this.name + "[-]", this);
                 reverse.swapReactantsAndProducts();
+                reverse.setDirection(Direction.forward);
                 yield List.of(forward, reverse);
             }
         };

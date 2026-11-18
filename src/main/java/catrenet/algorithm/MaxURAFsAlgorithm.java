@@ -101,6 +101,8 @@ public class MaxURAFsAlgorithm implements IDescribed {
             inhibitors.addAll(set);
         }
         final var k = inhibitors.size();
+        if (k > 62)
+            throw new IllegalArgumentException("Too many inhibiting elements (" + k + "), cannot enumerate their subsets");
 
         final var candidates = new ArrayList<ReactionSystem>();
         final var maxRAFAlgorithm = new MaxRAFAlgorithm();
@@ -121,7 +123,7 @@ public class MaxURAFsAlgorithm implements IDescribed {
             final var qJ = new ReactionSystem();
             qJ.getFoods().setAll(input.getFoods());
             for (var reaction : reactions) {
-                if (J.containsAll(reaction.getInhibitions()) && !SetUtils.intersect(reaction.getProducts(), J))
+                if (J.containsAll(reaction.getInhibitions()) && !SetUtils.intersect(Utilities.outputs(reaction), J)) // outputs respect the direction of the reaction
                     qJ.getReactions().add(reaction);
             }
 

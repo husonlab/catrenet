@@ -34,7 +34,7 @@ import java.text.SimpleDateFormat;
  */
 public class RunAll {
     public static void apply(MainWindow window, ChangeListener<Boolean> runningListener) {
-        final SimpleDateFormat simpleDateFormat = new SimpleDateFormat("yyyy-MM-dd hh:mm:ss");
+        final SimpleDateFormat simpleDateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
 
         window.getLogStream().println("\nRun +++++ " + simpleDateFormat.format(System.currentTimeMillis()) + " +++++:");
 
@@ -65,7 +65,10 @@ public class RunAll {
             } else
                 System.err.println("Too many reactions, not automatically computing reaction dependency network");
             window.getDocument().setMoleculeDependencyNetwork(null);
-            ComputeMoleculeDependencies.run(window);
+            if (window.getInputReactionSystem().getReactions().size() <= 500) {
+                ComputeMoleculeDependencies.run(window);
+            } else
+                System.err.println("Too many reactions, not automatically computing molecule dependency network");
         }
     }
 }

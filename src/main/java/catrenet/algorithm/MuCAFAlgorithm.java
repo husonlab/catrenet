@@ -72,11 +72,19 @@ public class MuCAFAlgorithm extends AlgorithmBase {
         while (true) {
             i++;
 
+            // a reaction can be added, if it can run on the molecules present, is not inhibited by any molecule that
+            // is present or that it provides itself, and does not provide an inhibitor of a reaction already chosen
             Reaction anUninhibitedReaction = null;
 			for (Reaction reaction : CollectionUtils.difference(inputReactions, reactions.get(i - 1))) {
-				if (reaction.isCatalyzedAndUninhibitedAndHasAllReactants(molecules.get(i - 1), molecules.get(i - 1), inhibitions.get(i - 1), reaction.getDirection())) {
-					anUninhibitedReaction = reaction;
-					break;
+				if (reaction.isCatalyzedAndHasAllReactants(molecules.get(i - 1), reaction.getDirection())) {
+					final Set<MoleculeType> outputs = Utilities.outputs(reaction);
+					final Set<MoleculeType> present = molecules.get(i - 1);
+					final Set<MoleculeType> inhibitorsOfChosen = inhibitions.get(i - 1);
+					if (reaction.getInhibitions().stream().noneMatch(m -> present.contains(m) || outputs.contains(m))
+						&& outputs.stream().noneMatch(inhibitorsOfChosen::contains)) {
+						anUninhibitedReaction = reaction;
+						break;
+					}
 				}
 			}
 

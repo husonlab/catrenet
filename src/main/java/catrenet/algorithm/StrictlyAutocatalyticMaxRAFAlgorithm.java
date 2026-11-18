@@ -23,7 +23,6 @@ import catrenet.model.MoleculeType;
 import catrenet.model.Reaction;
 import catrenet.model.ReactionSystem;
 import jloda.util.CanceledException;
-import jloda.util.CollectionUtils;
 import jloda.util.StringUtils;
 import jloda.util.progress.ProgressListener;
 
@@ -48,97 +47,43 @@ public class StrictlyAutocatalyticMaxRAFAlgorithm extends AlgorithmBase {
     }
 
     /**
-     * computes the partially autocatalytic Max RAF.
-     * Ignore all inhibitions.
-     * First remove any food items mentioned as a catalyst
+     * computes the strictly autocatalytic Max RAF: the largest RAF in which every reaction is catalyzed by a catalyst
+     * that does not consist of food molecules only.
+     * Inhibitions are ignored.
+     * Any catalyst (that is, any alternative of the catalyst expression) that consists of food molecules only is
+     * removed, reactions that are left without a catalyst are removed, and then the Max RAF is computed
      *
      * @returns result, empty, it none exists
      */
     public ReactionSystem apply(ReactionSystem input, ProgressListener progress) throws CanceledException {
-        if (true) {
-            final var result = new ReactionSystem();
-            result.setName(Name);
+        final var inputFood = new HashSet<>(input.getFoods());
+        final var original = new HashMap<String, Reaction>();
 
-            final var inputReactions = new TreeSet<>(input.getReactions());
-            final var inputFood = new TreeSet<>(input.getFoods());
-
-            if (inputReactions.size() > 0) {
-                final var reactions = new ArrayList<Set<Reaction>>();
-                final var molecules = new ArrayList<Set<MoleculeType>>();
-
-                reactions.add(0, inputReactions);
-                molecules.add(0, inputFood);
-
-                progress.setMaximum(100);
-                progress.setProgress(0);
-
-                var i = 0;
-                do {
-                    if (false) {
-                        System.err.println("i=" + i + ":");
-                        System.err.println("Molecules: " + StringUtils.toString(molecules.get(i), " "));
-                        System.err.println("Reactions: " + StringUtils.toString(reactions.get(i), " "));
-                    }
-
-                    var previousMolecules = molecules.get(i);
-                    var previousReactions = reactions.get(i);
-                    var closure = Utilities.computeClosure(previousMolecules, previousReactions);
-                    var closureWithoutFood = CollectionUtils.difference(closure, inputFood);
-
-                    i++;
-                    molecules.add(new HashSet<>());
-                    var nextMolecules = molecules.get(i);
-                    reactions.add(new HashSet<>());
-                    var nextReactions = reactions.get(i);
-                    for (var reaction : previousReactions) {
-                        if (closure.containsAll(reaction.getReactants())) {
-                            if (Arrays.stream(reaction.getCatalysts().split("[,&\\s]")).anyMatch(c -> closureWithoutFood.contains(MoleculeType.valueOf(c)))) {
-                                nextReactions.add(reaction);
-                                nextMolecules.addAll(inputFood);
-                                nextMolecules.addAll(reaction.getProducts());
-                            }
-
-                        }
-                    }
-                    progress.setProgress(Math.min(100, reactions.size()));
-                }
-                while (reactions.get(i).size() < reactions.get(i - 1).size());
-
-                if (reactions.get(i).size() > 0) {
-                    result.getReactions().setAll(reactions.get(i));
-                    result.getFoods().setAll(result.computeMentionedFoods(input.getFoods()));
-                }
+        final var work = new ReactionSystem(input.getName());
+        work.getFoods().setAll(input.getFoods());
+        for (var reaction : input.getReactions()) {
+            final var nonFoodCatalysts = new ArrayList<String>();
+            for (var conjunction : reaction.getCatalystConjunctions()) {
+                if (!conjunction.getName().isEmpty() && !inputFood.containsAll(MoleculeType.valuesOf(conjunction.getName().split("&"))))
+                    nonFoodCatalysts.add(conjunction.getName());
             }
-            return result;
-
-        } else {
-            final var inputFood = new TreeSet<>(input.getFoods());
-            final var filteredReactions = new TreeSet<Reaction>();
-            for (var reaction : input.getReactions()) {
-                if (!inputFood.containsAll(reaction.getCatalystElements())) {
-                    var ok = false;
-                    loop:
-                    for (var cat : reaction.getCatalysts().split("[,\\s]")) {
-                        cat = cat.trim();
-                        for (var part : StringUtils.split(cat, '&')) {
-                            if (!inputFood.contains(MoleculeType.valueOf(part))) {
-                                ok = true;
-                                break loop;
-                            }
-                        }
-                    }
-                    if (ok) {
-                        filteredReactions.add(reaction);
-                    }
-                }
+            if (!nonFoodCatalysts.isEmpty()) {
+                final var restricted = new Reaction(reaction);
+                restricted.setCatalysts(StringUtils.toString(nonFoodCatalysts, ","));
+                work.getReactions().add(restricted);
+                original.put(reaction.getName(), reaction);
             }
-            var filteredSystem = new ReactionSystem(input.getName());
-            filteredSystem.getFoods().addAll(inputFood);
-            filteredSystem.getReactions().addAll(filteredReactions);
-
-            var maxRAF = (new MaxRAFAlgorithm()).apply(filteredSystem, progress);
-            maxRAF.setName(getName());
-            return maxRAF;
         }
+
+        final var maxRAF = new MaxRAFAlgorithm().apply(work, progress);
+
+        // report the reactions as they were given, not with the restricted catalysts
+        final var result = new ReactionSystem();
+        result.setName(Name);
+        for (var reaction : maxRAF.getReactions())
+            result.getReactions().add(original.get(reaction.getName()));
+        if (result.size() > 0)
+            result.getFoods().setAll(result.computeMentionedFoods(input.getFoods()));
+        return result;
     }
 }

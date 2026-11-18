@@ -109,7 +109,18 @@ public class ComputeReactionDependencies implements IDescribed {
 		for (var r : allReactions) {
 			nameNodeMap.put(r.getName(), graph.newNode(r));
 		}
-		var one = MoleculeType.valueOf("!!!");
+		// for each level i, all reactions of level i or higher: these are the reactions that may be used when testing
+		// whether a reaction can still run once a reaction r of level i has been removed (the molecules available before
+		// level i do not depend on r). Note that a reaction s may still be able to run without r, just at a later level,
+		// so the reactions at or above the level of s must be included
+		var reactionsFromLevel = new ArrayList<List<Reaction>>();
+		for (var i = 0; i < levels; i++)
+			reactionsFromLevel.add(new ArrayList<>());
+		for (var i = levels - 1; i >= 0; i--) {
+			if (i + 1 < levels)
+				reactionsFromLevel.get(i).addAll(reactionsFromLevel.get(i + 1));
+			reactionsFromLevel.get(i).addAll(levelReactionsMap.get(i));
+		}
 
 		for (var k0 = 1; k0 < levels; k0++) {
 			var k = k0;
@@ -118,32 +129,28 @@ public class ComputeReactionDependencies implements IDescribed {
 			try {
 				ExecuteInParallel.apply(levelReactionsMap.get(k),
 						s -> {
-							var allReactionsBetween = new HashSet<Reaction>();
-							s.getProducts().add(one);
 							var ancestors = new HashSet<Node>();
 							for (var i = k - 1; i >= 0; i--) {
-								allReactionsBetween.addAll(levelReactionsMap.get(i));
 								for (var r : levelReactionsMap.get(i)) {
 									if (!ancestors.contains(nameNodeMap.get(r.getName()))) {
-										var r1 = new Reaction(r.getName(), r);
-										r1.getReactants().add(one);
 										var foodSet = levelMoleculesMap.get(i - 1);
-										if (!isFoodGenerated(foodSet, allReactionsBetween, r1, r, s)) {
+										if (!isFoodGenerated(foodSet, reactionsFromLevel.get(i), r, s)) {
 											var rNode = nameNodeMap.get(r.getName());
 											var sNode = nameNodeMap.get(s.getName());
-											synchronized (graph) {
+											synchronized (graph) { // the graph is shared between the threads, for writing and for reading
 												graph.newEdge(rNode, sNode, EdgeType.Association);
+												collectAllAncestors(rNode, ancestors);
 											}
-											collectAllAncestors(rNode, ancestors);
 										}
-										//r.getReactants().remove(one);
 									}
 								}
 								progress.checkForCancel();
 							}
-							s.getProducts().remove(one);
 						}, 15 /*ProgramExecutorService.getNumberOfCoresToUse()*/, progress);
-			} catch (Exception ignored) {
+			} catch (CanceledException ex) {
+				throw ex;
+			} catch (Exception ex) {
+				Basic.caught(ex); // do not hide a failure, the graph would be incomplete
 			}
 
 			try {
@@ -157,11 +164,18 @@ public class ComputeReactionDependencies implements IDescribed {
 		return graph;
 	}
 
-	public static boolean isFoodGenerated(Collection<MoleculeType> food, Collection<Reaction> reactions, Reaction add, Reaction ignore, Reaction reaction) {
+	/**
+	 * can the given reaction run, starting from the given food and using the given reactions, when one reaction is ignored?
+	 *
+	 * @param food      the molecules to start from
+	 * @param reactions the reactions that may be used, must contain the reaction to be tested
+	 * @param ignore    the reaction that may not be used
+	 * @param reaction  the reaction to be tested
+	 * @return true, if the reaction can run without the ignored one
+	 */
+	public static boolean isFoodGenerated(Collection<MoleculeType> food, Collection<Reaction> reactions, Reaction ignore, Reaction reaction) {
 		var availableFood = new HashSet<>(food);
 		var availableReactions = new ArrayList<>(reactions);
-		availableReactions.add(add);
-		availableReactions.add(reaction);
 		while (true) {
 			var generated = availableReactions.stream().filter(r -> r != ignore).filter(r -> r.isHasAllReactants(availableFood, r.getDirection())).collect(Collectors.toList());
 			if (generated.size() > 0) {

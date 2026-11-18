@@ -53,7 +53,7 @@ public class Importance implements IDescribed {
         try {
             progress.setMaximum(10000000);
             progress.setProgress(0);
-            final var increment = 5000000 / inputSystem.getFoods().size();
+            final var increment = 5000000 / Math.max(1, inputSystem.getFoods().size());
 
             for (var food : inputSystem.getFoods()) {
                 final var replicateInput = inputSystem.shallowCopy();
@@ -103,9 +103,9 @@ public class Importance implements IDescribed {
                         if (importance > 0)
                             result.add(new Pair<>(reaction, importance));
                     }
-                    result.sort((a, b) -> -Float.compare(a.getSecond(), b.getSecond()));
                     progress.setProgress(progress.getProgress() + increment);
                 }
+                result.sort((a, b) -> -Float.compare(a.getSecond(), b.getSecond()));
             } catch (CanceledException ignored) {
                 result.clear();
             }

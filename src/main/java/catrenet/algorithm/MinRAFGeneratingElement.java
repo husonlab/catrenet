@@ -118,7 +118,17 @@ public class MinRAFGeneratingElement extends AlgorithmBase {
         if (coreRAF.size() > 0) {
             NotificationManager.showInformation("Irreducible is unique");
         }
-        return iRAF;
+
+        // report the reactions as they were given, not the copies whose catalysts were extended by the targets
+        var original = new java.util.HashMap<String, Reaction>();
+        for (var r : maxRAF.getReactions())
+            original.put(r.getName(), r);
+        var result = new ReactionSystem();
+        result.setName(resultSystemName);
+        for (var r : iRAF.getReactions())
+            result.getReactions().add(original.get(r.getName()));
+        result.getFoods().setAll(result.computeMentionedFoods(input.getFoods()));
+        return result;
     }
 
     public static String andItemToAll(Collection<MoleculeType> conjunctions, MoleculeType x) {
