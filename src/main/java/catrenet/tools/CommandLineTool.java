@@ -128,13 +128,13 @@ public class CommandLineTool {
 
 		if (ImportWimsFormat.isInWimsFormat(fileName)) {
 			inputLines = ImportWimsFormat.importToString(fileName);
-			notation = ReactionNotation.detectNotation(inputLines.subList(0, 10));
+			notation = ReactionNotation.detectNotation(inputLines);
 		} else {
 			inputLines = FileUtils.getLinesFromFile(fileName);
 			final var lines = FileUtils.getFirstLinesFromFile(new File(fileName), 10);
 			if (lines == null)
 				throw new IOException("Can't read file: " + fileName);
-			notation = ReactionNotation.detectNotation(Arrays.asList(lines));
+			notation = ReactionNotation.detectNotation(inputLines); // all lines, the file may start with many comment lines
 		}
 
 		if (notation == null) {

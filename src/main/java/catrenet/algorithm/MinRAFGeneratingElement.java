@@ -132,7 +132,7 @@ public class MinRAFGeneratingElement extends AlgorithmBase {
     }
 
     public static String andItemToAll(Collection<MoleculeType> conjunctions, MoleculeType x) {
-        if (conjunctions.isEmpty() || conjunctions.stream().allMatch(m -> m == FORMAL_FOOD)) {
+        if (conjunctions.isEmpty() || conjunctions.stream().allMatch(m -> m.equals(FORMAL_FOOD) || m.getName().isEmpty())) { // no catalyst needed, whether given as the formal food or as empty brackets
             conjunctions.clear();
             return x.getName();
         } else {

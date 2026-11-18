@@ -258,6 +258,6 @@ public class ReactionSystem {
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(reactions, foods);
+		return Objects.hash(new HashSet<>(reactions), new HashSet<>(foods)); // as sets, to agree with equals
 	}
 }

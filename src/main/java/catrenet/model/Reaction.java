@@ -69,6 +69,8 @@ public class Reaction implements Comparable<Reaction> {
         catalysts = src.getCatalysts();
         inhibitions.addAll(src.getInhibitions());
         direction = src.getDirection();
+        reactantCoefficient.putAll(src.reactantCoefficient);
+        productCoefficient.putAll(src.productCoefficient);
     }
 
 
@@ -83,6 +85,7 @@ public class Reaction implements Comparable<Reaction> {
         catalysts = src.getCatalysts();
         inhibitions.addAll(src.getInhibitions());
         direction = src.getDirection();
+        reactantCoefficient.putAll(src.reactantCoefficient);
         productCoefficient.putAll(src.productCoefficient);
     }
 
@@ -144,19 +147,19 @@ public class Reaction implements Comparable<Reaction> {
 	public static Reaction parse(String line, final Set<Reaction> auxReactions, boolean tabbedFormat) throws IOException {
 		line = line.replaceAll("->", "=>").replaceAll("<-", "<=");
 
-        if (tabbedFormat) { // name <tab>  a+b -> c <tab> catalysts
+        if (tabbedFormat) { // name <tab>  a+b -> c [<tab> catalysts [<tab> inhibitors]]
 			final String[] tokens = StringUtils.trimAll(StringUtils.split(line, '\t'));
-            if (tokens.length == 3 || tokens.length == 4) {
+            if (tokens.length >= 2 && tokens.length <= 4 && !tokens[0].contains(":") && !tokens[1].contains("[")) {
 
                 int arrowStart = tokens[1].indexOf("<=");
                 if (arrowStart == -1)
                     arrowStart = tokens[1].indexOf("=>");
 
                 if (arrowStart != -1) {
-                    if (tokens.length == 3)
-                        line = tokens[0] + ": " + tokens[1].substring(0, arrowStart) + " [" + tokens[2] + "] " + tokens[1].substring(arrowStart);
-                    else // tokens.length==4
-                        line = tokens[0] + ": " + tokens[1].substring(0, arrowStart) + " [" + tokens[2] + "] {" + tokens[3] + "} " + tokens[1].substring(arrowStart);
+                    // a missing or empty catalyst column means that the reaction needs no catalyst
+                    final var catalystPart = (tokens.length >= 3 && !tokens[2].isBlank() ? " [" + tokens[2] + "]" : "");
+                    final var inhibitorPart = (tokens.length == 4 && !tokens[3].isBlank() ? " {" + tokens[3] + "}" : "");
+                    line = tokens[0] + ": " + tokens[1].substring(0, arrowStart) + catalystPart + inhibitorPart + " " + tokens[1].substring(arrowStart);
                 }
             }
         }
@@ -200,28 +203,44 @@ public class Reaction implements Comparable<Reaction> {
 
         final var reactionName = line.substring(0, colonPos).trim();
 
-        var endOfReactants = (openSquareBracket != -1 ? openSquareBracket : startArrow);
-        final var reactants = StringUtils.trimAll(line.substring(colonPos + 1, endOfReactants).trim().split("[+\\s]+"));
+        if (openSquareBracket > startArrow || closeSquareBracket > startArrow || openCurlyBracket > startArrow || closeCurlyBracket > startArrow)
+            throw new IOException("Can't parse reaction, catalysts and inhibitors must be given before the arrow: " + line);
+
+        // the reactants end where the catalysts, the inhibitors or the arrow begin, whichever comes first
+        var endOfReactants = startArrow;
+        if (openSquareBracket != -1)
+            endOfReactants = Math.min(endOfReactants, openSquareBracket);
+        if (openCurlyBracket != -1)
+            endOfReactants = Math.min(endOfReactants, openCurlyBracket);
+        final var reactants = nonEmpty(StringUtils.trimAll(line.substring(colonPos + 1, endOfReactants).trim().split("[+\\s]+")));
 
         final var catalysts = (openSquareBracket == -1 ? FORMAL_FOOD.getName() : line.substring(openSquareBracket + 1, closeSquareBracket).trim()
                 .replaceAll("\\|", ",")
                 .replaceAll("\\*", "&")
-                .replaceAll("\\s*\\(\\s*", "(")
-                .replaceAll("\\s*\\)\\s*", ")")
+                .replaceAll("\\(\\s+", "(") // white space just inside parentheses is dropped,
+                .replaceAll("\\s+\\)", ")") // white space outside of them separates alternatives
                 .replaceAll("\\s*&\\s*", "&")
                 .replaceAll("\\s*,\\s*", ",")
                 .replaceAll("\\s+", ","));
+        try {
+            DisjunctiveNormalForm.compute(catalysts); // report a malformed catalyst expression now, rather than when it is used
+        } catch (IllegalArgumentException ex) {
+            throw new IOException("Can't parse catalysts of reaction '" + reactionName + "': " + ex.getMessage());
+        }
 
         final String[] inhibitors;
         if (openCurlyBracket != -1 && closeCurlyBracket != -1) {
             final var inhibitorsString = line.substring(openCurlyBracket + 1, closeCurlyBracket).trim().replaceAll(",", " ");
-			inhibitors = StringUtils.trimAll(inhibitorsString.split("\\s+"));
+			inhibitors = nonEmpty(StringUtils.trimAll(inhibitorsString.split("\\s+")));
         } else if ((openCurlyBracket >= 0) != (closeCurlyBracket >= 0))
             throw new IOException("Can't parse reaction: " + line);
         else
             inhibitors = new String[0];
 
-        final var products = StringUtils.trimAll(line.substring(endArrow + 1).trim().split("[+\\s]+"));
+        final var productsString = line.substring(endArrow + 1).trim();
+        if (productsString.contains("=>") || productsString.contains("<="))
+            throw new IOException("Can't parse reaction, more than one arrow: " + line);
+        final var products = nonEmpty(StringUtils.trimAll(productsString.split("[+\\s]+")));
 
         final var reaction = new Reaction(reactionName);
 
@@ -288,6 +307,13 @@ public class Reaction implements Comparable<Reaction> {
         return reaction;
     }
 
+
+    /**
+     * removes empty strings, which arise when a part of a reaction is left empty
+     */
+    private static String[] nonEmpty(String[] tokens) {
+        return Arrays.stream(tokens).filter(s -> !s.isEmpty()).toArray(String[]::new);
+    }
 
     @Override
     public int compareTo(Reaction that) {
@@ -382,6 +408,12 @@ public class Reaction implements Comparable<Reaction> {
         getProducts().addAll(getReactants());
         getReactants().clear();
         getReactants().addAll(products);
+
+        var coefficients = new HashMap<>(productCoefficient);
+        productCoefficient.clear();
+        productCoefficient.putAll(reactantCoefficient);
+        reactantCoefficient.clear();
+        reactantCoefficient.putAll(coefficients);
     }
 
     @Override

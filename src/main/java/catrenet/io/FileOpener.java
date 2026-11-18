@@ -68,7 +68,7 @@ public class FileOpener implements Consumer<String> {
 
             if (ImportWimsFormat.isInWimsFormat(fileName)) {
                 inputLines = ImportWimsFormat.importToString(fileName);
-				notation = ReactionNotation.detectNotation(inputLines.subList(0, 10));
+				notation = ReactionNotation.detectNotation(inputLines);
 				window.getDocument().setFileName(FileUtils.getFileWithNewUniqueName(FileUtils.replaceFileSuffix(fileName, ".crs")).getPath());
 				window.getDocument().setDirty(true);
             } else {
@@ -77,7 +77,7 @@ public class FileOpener implements Consumer<String> {
 				var lines = FileUtils.getFirstLinesFromFile(new File(fileName), 10);
                 if (lines == null)
 					throw new IOException("Can't read file: " + title);
-                notation = ReactionNotation.detectNotation(Arrays.asList(lines));
+                notation = ReactionNotation.detectNotation(inputLines); // all lines, the file may start with many comment lines
             }
 
             if (notation == null) {

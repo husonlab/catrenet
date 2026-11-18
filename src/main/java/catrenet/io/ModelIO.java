@@ -65,6 +65,8 @@ public class ModelIO {
 		String line;
 		int idx = 0;
 		while ((line = br.readLine()) != null) {
+			if (idx == 0 && line.startsWith("\uFEFF"))
+				line = line.substring(1); // UTF-8 byte order mark, as written by some editors
 			lines.add(new LineRec(idx++, line));
 		}
 
@@ -92,6 +94,8 @@ public class ModelIO {
 		var reactionLines = new ArrayList<String>();
 
 		BiConsumer<String, Integer> commentConsumer = (trimmed, n) -> {
+			if (!comments.isEmpty())
+				comments.append("\n"); // keep each comment on its own line
 			comments.append(trimmed);
 		};
 
@@ -197,7 +201,7 @@ public class ModelIO {
 						throw new IOException("Multiple reactions have the same name: " + reaction.getName());
 					reactionSystem.getReactions().add(reaction);
 					reactionNames.add(reaction.getName());
-					if (reaction.getCatalysts().contains(FORMAL_FOOD.getName())) {
+					if (reaction.getCatalystElements().contains(FORMAL_FOOD)) {
 						if (!reactionSystem.getFoods().contains(FORMAL_FOOD))
 							reactionSystem.getFoods().add(FORMAL_FOOD);
 					}
@@ -326,7 +330,7 @@ public class ModelIO {
 					(reaction.getInhibitions().isEmpty() ? "" : "\t" + StringUtils.toString(reaction.getInhibitions(), " ")));
 		} else {
 			var reactantString = StringUtils.toString(reaction.getReactants(), " + ");
-			var catalystString = (catalystFree ? "" : "[%s]".formatted((reactionNotation == ReactionNotation.Full ? reaction.getCatalysts() : reaction.getCatalysts().replaceAll("\\s+,\\s+", " "))));
+			var catalystString = (catalystFree ? "" : "[%s]".formatted((reactionNotation == ReactionNotation.Full ? reaction.getCatalysts() : reaction.getCatalysts().replaceAll("\\s*,\\s*", " "))));
 			var inhibitorString = (reaction.getInhibitions().isEmpty() ? " " : " {" + StringUtils.toString(reaction.getInhibitions(), reactionNotation == ReactionNotation.Full ? "," : " ") + "} ");
 			var productString = StringUtils.toString(reaction.getProducts(), " + ");
 			return String.format("%s : %s %s%s%s %s", reaction.getName(), reactantString, catalystString, inhibitorString, arrow, productString);

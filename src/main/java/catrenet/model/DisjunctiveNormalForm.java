@@ -21,101 +21,103 @@ package catrenet.model;
 
 import jloda.util.StringUtils;
 
-import java.util.Collection;
-import java.util.Collections;
-import java.util.TreeSet;
+import java.util.*;
 
+/**
+ * computes the disjunctive normal form of a catalyst expression.
+ * <p>
+ * Grammar, in which & (and) binds more tightly than , (or):
+ * <pre>
+ *   expression := term (',' term)*
+ *   term       := factor ('&' factor)*
+ *   factor     := name | '(' expression ')'
+ * </pre>
+ * Daniel Huson, 2019, parser rewritten 11.2026
+ */
 public class DisjunctiveNormalForm {
+    /**
+     * computes the disjunctive normal form
+     *
+     * @param expression catalyst expression, alternatives separated by commas or white space
+     * @return comma-separated list of conjunctions, each a list of names separated by &
+     * @throws IllegalArgumentException if the expression is malformed
+     */
     public static String compute(String expression) {
-		final String result = StringUtils.toString(recurse(expression.replaceAll("\\s+", ",")), ",");
-        return result;
+        final var text = expression.trim().replaceAll("\\s+", ",");
+        if (text.isEmpty())
+            return "";
+        final var parser = new Parser(text);
+        final var conjunctions = parser.parseExpression();
+        if (parser.pos < text.length())
+            throw new IllegalArgumentException("unexpected '" + text.charAt(parser.pos) + "' at position " + (parser.pos + 1) + " of '" + text + "'");
+        final var result = new TreeSet<String>();
+        for (var conjunction : conjunctions)
+            result.add(String.join("&", conjunction));
+		return StringUtils.toString(result, ",");
     }
 
-    private static Collection<String> recurse(String expression) {
-        if (expression.startsWith("(")) {
-            int other = findBalance(expression, 0);
-            if (other == expression.length() - 1)
-                return recurse(expression.substring(1, other));
-            else {
-                int operator = expression.charAt(other + 1);
-                if (operator == ',') {
-                    return union(recurse(expression.substring(1, other)), recurse(expression.substring(other + 2)));
-                } else if (operator == '&') {
-                    return product(recurse(expression.substring(1, other)), recurse(expression.substring(other + 2)));
+    private static class Parser {
+        private final String text;
+        private int pos = 0;
+
+        Parser(String text) {
+            this.text = text;
+        }
+
+        /**
+         * expression := term (',' term)*
+         */
+        List<Set<String>> parseExpression() {
+            final var result = new ArrayList<>(parseTerm());
+            while (pos < text.length() && text.charAt(pos) == ',') {
+                pos++;
+                result.addAll(parseTerm());
+            }
+            return result;
+        }
+
+        /**
+         * term := factor ('&' factor)*
+         */
+        private List<Set<String>> parseTerm() {
+            var result = parseFactor();
+            while (pos < text.length() && text.charAt(pos) == '&') {
+                pos++;
+                final var right = parseFactor();
+                final var product = new ArrayList<Set<String>>();
+                for (var a : result) {
+                    for (var b : right) {
+                        final var conjunction = new LinkedHashSet<>(a);
+                        conjunction.addAll(b);
+                        product.add(conjunction);
+                    }
                 }
+                result = product;
             }
-        } else {
-            int pos = nextOr(expression, 0);
-            if (pos > 0) {
-                return union(recurse(expression.substring(0, pos)), recurse(expression.substring(pos + 1)));
+            return result;
+        }
+
+        /**
+         * factor := name | '(' expression ')'
+         */
+        private List<Set<String>> parseFactor() {
+            if (pos < text.length() && text.charAt(pos) == '(') {
+                pos++;
+                final var result = parseExpression();
+                if (pos >= text.length() || text.charAt(pos) != ')')
+                    throw new IllegalArgumentException("missing ')' in '" + text + "'");
+                pos++;
+                return result;
             }
-            pos = nextAnd(expression, 0);
-            if (pos > 0) {
-                return product(recurse(expression.substring(0, pos)), recurse(expression.substring(pos + 1)));
-            }
+            final var start = pos;
+            while (pos < text.length() && ",&()".indexOf(text.charAt(pos)) == -1)
+                pos++;
+            if (pos == start)
+                throw new IllegalArgumentException("name expected at position " + (pos + 1) + " of '" + text + "'");
+            final var result = new ArrayList<Set<String>>();
+            result.add(new LinkedHashSet<>(List.of(text.substring(start, pos))));
+            return result;
         }
-        return Collections.singletonList(expression);
-    }
-
-
-    private static int findBalance(String expression, int i) {
-        int depth = 0;
-        while (i < expression.length()) {
-            int ch = expression.charAt(i);
-            if (ch == '(')
-                depth++;
-            else if (ch == ')')
-                depth--;
-            if (depth == 0)
-                return i;
-            i++;
-        }
-        return -1;
-    }
-
-    private static int nextOr(String expression, int i) {
-        while (i < expression.length()) {
-            int ch = expression.charAt(i);
-            if (ch == ',')
-                return i;
-            else if (ch == '(')
-                return -1;
-            i++;
-
-        }
-        return -1;
-    }
-
-    private static int nextAnd(String expression, int i) {
-        while (i < expression.length()) {
-            int ch = expression.charAt(i);
-            if (ch == '&')
-                return i;
-            else if (ch == '(')
-                return -1;
-            i++;
-
-        }
-        return -1;
-    }
-
-    public static Collection<String> union(Collection<String> a, Collection<String> b) {
-        final TreeSet<String> set = new TreeSet<>(a);
-        set.addAll(b);
-        return set;
-    }
-
-    public static Collection<String> product(Collection<String> a, Collection<String> b) {
-        final TreeSet<String> set = new TreeSet<>();
-        for (String aString : a) {
-            for (String bString : b) {
-                if (aString.equals(bString))
-                    set.add(aString);
-                else
-                    set.add(aString + "&" + bString);
-            }
-        }
-        return set;
     }
 
     public static void main(String[] args) {
@@ -124,4 +126,3 @@ public class DisjunctiveNormalForm {
         System.err.println(expression + " -> " + compute(expression));
     }
 }
-
