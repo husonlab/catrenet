@@ -123,7 +123,8 @@ Catalysts inside the brackets can express Boolean conditions:
 - Join required catalysts with `&` (or `*`) to mean **AND** (all are required together). Example: `[a & b]` means *a* *
   *and** *b*.
 
-These can be combined, e.g. `[c, d, e&f]` means *c*, or *d*, or (*e* and *f* together).
+These can be combined, e.g. `[c, d, e&f]` means *c*, or *d*, or (*e* and *f* together). AND binds more tightly than
+OR, and parentheses can be used for grouping: `[(a, b) & c, d]` means (*a* or *b*) together with *c*, or *d* alone.
 
 ### Comments
 
@@ -175,6 +176,9 @@ exported to a new file (see §8). The main computations are:
 - **Max RAF** — the maximal reflexively autocatalytic f‑generated system.
 - **Max CAF** — the maximal constructively autocatalytic f‑generated system.
 - **Max Pseudo RAF** — the maximal pseudo‑RAF.
+
+These three computations ignore inhibitors. To take inhibition into account, use **U RAF**, **All Maximal U RAFs** or
+**MU CAF**, described below.
 
 Additional algorithms and heuristics include:
 

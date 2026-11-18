@@ -69,7 +69,8 @@ or Max Pseudo RAF.
 
 ## 🧠 Algorithms and heuristics
 
-In more detail, the program provides the following calculations:
+In more detail, the program provides the following calculations. Note that Max RAF, Max CAF and Max Pseudo RAF ignore
+any inhibitions. Inhibitions are taken into account by the MU CAF and U RAF algorithms:
 
 - Max RAF Algorithm - computes the maximal RAF [[HMS15]](#10) (see also  [[H23]](#40))
 - Max CAF Algorithm - computes the maximal CAF [[HMS15]](#10)
@@ -260,7 +261,7 @@ during installation of the program.
   everything) and no CAF (Figure 2
   from [[XHKSM20]](#35))
 - [example-10.crs](examples/example-10.crs) - 3 reactions and 1 food item, is a Max RAF and a Max CAF (Fig. 3(c) in [[GFHKU]](#22))
-- [inhibitions-1.crs](examples/inhibitions-1.crs) - 2 reactions (1 of which has an inhibitor) and 6 food items, Max RAF and Max CAF both have one reaction
+- [inhibitions-1.crs](examples/inhibitions-1.crs) - 2 reactions (1 of which has an inhibitor) and 6 food items. Max RAF and Max CAF both contain both reactions, as they ignore inhibition, whereas an uninhibited RAF or CAF contains only one of them
 - [prokaryotic-network.crs](examples/prokaryotic-network.crs) - 6039 reactions and 68 food items. Prokaryotic catalytic reaction network from [[XHKSM20]](#35).
 
 Here are the two examples shown in our getting started video:
