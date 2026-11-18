@@ -88,11 +88,14 @@ r3 : p2 [p1] => p3
 
 ### Food set
 
-Begin a line with `Food:` (or `Foods:`) followed by the food molecules, separated by spaces or commas:
+Begin a line with `Food:` (or `FoodSet:`) followed by the food molecules, separated by spaces or commas:
 
 ```
 Food: a, b, c
 ```
+
+A long food set can be continued on the following lines. The food set may stand before or after the reactions. A first
+or last line that starts with `F:` is also read as the food set.
 
 ### Reactions
 
@@ -104,9 +107,19 @@ name : reactants [catalysts] {inhibitors} -> products
 
 - **name** — a label for the reaction, followed by a colon (e.g. `r1:`).
 - **reactants** and **products** — molecule types separated by `+` or spaces. Stoichiometric coefficients may be given (
-  e.g. `2 a + b`).
+  e.g. `2 a + b`); they are kept when the input is saved, but the computations ignore them.
 - **catalysts** — listed in **square brackets** `[ ]`. The `{inhibitors}` part is optional.
 - **inhibitors** — listed in **curly braces** `{ }`; a reaction cannot proceed while an inhibitor is present.
+
+### Molecule names
+
+Molecule names must not contain spaces, commas, brackets, braces or arrows.
+
+- A name may end in `+`, as in `H+`, `NAD+` or `Ca++`. A `+` at the end of a name belongs to the name, so put a space
+  on both sides of the `+` that separates two molecules: `NAD+ + H+ [E] -> NADH`. Without spaces, `a+b` still means
+  the two molecules `a` and `b`, whereas `a+ b` means the molecules `a+` and `b`.
+- A name may contain a colon, as in `C16:0`. A reaction whose first molecule has such a name must be given a name,
+  because the first colon in a reaction ends the name of the reaction.
 
 ### Arrows (reaction direction)
 
@@ -128,7 +141,19 @@ OR, and parentheses can be used for grouping: `[(a, b) & c, d]` means (*a* or *b
 
 ### Comments
 
-Lines beginning with `#` are comments and are ignored.
+Lines beginning with `#` are comments and are ignored by the computations. They are kept, in their place, when the
+input is saved.
+
+### Editing and saving
+
+The **Input food** and **Input reactions** tabs show a file as it is written. Comments, blank lines, coefficients and
+the way in which the reactions are written are kept, whichever notation is chosen in the Settings. **File → Save**
+writes the text of the two tabs as typed. Each line of the food tab is written with a leading `Food:`. The food set is
+written after the reactions if that is where the file had it, and otherwise above them, below the comments at the top
+of the file.
+
+The input is checked when a computation is run. A file that contains a mistake is opened all the same, and the mistake
+is reported in the Log tab, so that it can be corrected.
 
 ### Worked examples
 
@@ -291,7 +316,8 @@ the number of network‑embedding iterations.
 
 The Settings panel configures:
 
-- **Reaction notation** — full, sparse, or tabbed; and the arrow style (`->` vs `=>`).
+- **Reaction notation** — full, sparse, or tabbed; and the arrow style (`->` vs `=>`). Results are shown and exported
+  in this notation. Changing it also rewrites the input in the new notation, keeping comments and coefficients.
 - **Default node/edge styles** — line style, color, and width of edges; shape, color, and size of nodes.
 - **Display labels** — a lookup table mapping identifiers to readable names (e.g. the KEGG code `C00005` → *reduced
   nicotinamide adenine dinucleotide phosphate*).
