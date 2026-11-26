@@ -35,6 +35,7 @@ import jloda.util.ProgramExecutorService;
 import jloda.util.UsageException;
 
 import java.io.File;
+import java.io.PrintStream;
 import java.time.Duration;
 
 /**
@@ -60,6 +61,23 @@ public class CatReNet extends Application {
         ProgramProperties.setHostServices(getHostServices());
     }
 
+    private static PrintStream collectingStdErr; // collects what is written to standard error during startup, for the log of the first window
+
+    /**
+     * gets what was written to standard error during startup, and stops collecting it. Basic.stopCollectingStdErr()
+     * leaves the collecting stream in place, which would then keep everything that is written to standard error
+     * for the rest of the session
+     *
+     * @return the collected text
+     */
+    public static String stopCollectingStdErr() {
+        final var text = Basic.stopCollectingStdErr();
+        if (collectingStdErr != null && System.err == collectingStdErr)
+            Basic.restoreSystemErr();
+        collectingStdErr = null;
+        return text;
+    }
+
     /**
      * main
      *
@@ -67,6 +85,7 @@ public class CatReNet extends Application {
     public static void main(String[] args) throws CanceledException, UsageException {
         Basic.restoreSystemOut(System.err); // send system out to system err
         Basic.startCollectionStdErr();
+        collectingStdErr = System.err;
 
         ResourceManagerFX.addResourceRoot(CatReNet.class, "catrenet.resources");
         ProgramProperties.getProgramIconsFX().setAll(Utils.getImage(CatReNet.class, "CatReNet-512x512.png"));
@@ -98,7 +117,7 @@ public class CatReNet extends Application {
     }
 
     protected static void parseArguments(String[] args) throws CanceledException, UsageException {
-        var options = new ArgsOptions(args, CatReNet.class, Version.NAME + " - Auto catalytic networks");
+        var options = new ArgsOptions(args, CatReNet.class, Version.NAME + " - Autocatalytic networks");
         options.setAuthors("Daniel H. Huson, Joana C. Xavier and Mike A. Steel");
         options.setLicense(ProgramProperties.getProgramLicence());
         options.setVersion(ProgramProperties.getProgramVersion());
@@ -143,7 +162,7 @@ public class CatReNet extends Application {
         SplashScreen.showSplash(Duration.ofSeconds(5));
         try {
             primaryStage.setTitle("Untitled - " + ProgramProperties.getProgramName());
-            NotificationManager.setShowNotifications(false);
+            NotificationManager.setShowNotifications(ProgramProperties.get("ShowNotifications", false)); // off, unless the user has switched them on
 
             final var mainWindow = new MainWindow();
 

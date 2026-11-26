@@ -248,14 +248,14 @@
                                                                         mnemonicParsing="false" text="Import">
                                                                     <tooltip>
                                                                         <Tooltip
-                                                                                text="Import (copy) tab-separated key-value pairs from the clipboard"/>
+                                                                                text="Import (paste) tab-separated key-value pairs from the clipboard"/>
                                                                     </tooltip>
                                                                 </Button>
                                                                 <Button fx:id="exportDisplayLabelsButton"
-                                                                        mnemonicParsing="false" text="Import">
+                                                                        mnemonicParsing="false" text="Export">
                                                                     <tooltip>
                                                                         <Tooltip
-                                                                                text="Export (paste) tab-separated key-value pairs to the clipboard"/>
+                                                                                text="Export (copy) tab-separated key-value pairs to the clipboard"/>
                                                                     </tooltip>
                                                                 </Button>
                                                                 <CheckBox fx:id="activeDisplayLabelsCheckBox"

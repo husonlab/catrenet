@@ -20,6 +20,7 @@
 package catrenet.dialog;
 
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
 import javafx.stage.FileChooser;
 import jloda.fx.util.ProgramProperties;
 import jloda.fx.util.TextFileFilter;
@@ -63,7 +64,7 @@ public class ExportTextFileDialog {
 				ProgramProperties.put("ExportFileDir", selectedFile.getParent());
 				NotificationManager.showInformation("Exported to file: " + selectedFile);
 			} catch (IOException ex) {
-				NotificationManager.showError("Export failed: " + ex);
+				Messages.error(window, "Export failed: " + ex.getMessage());
 			}
 		}
 	}

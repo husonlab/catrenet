@@ -27,6 +27,7 @@ import catrenet.dialog.exportlist.ExportList;
 import catrenet.dialog.targets.TargetsDialog;
 import catrenet.examples.ExamplesSupport;
 import catrenet.io.*;
+import catrenet.main.CatReNet;
 import catrenet.main.Version;
 import catrenet.model.MoleculeType;
 import catrenet.model.ReactionSystem;
@@ -91,8 +92,8 @@ public class MainWindowPresenter {
         final var disableGraphItems = new SimpleBooleanProperty(true);
         final var disableFullGraphItems = new SimpleBooleanProperty(true);
 
-        disableFullGraphItems.bind(disableGraphItems.or(graphView.graphTypeProperty().isEqualTo(ReactionGraphView.Type.associationNetwork)
-                        .or(graphView.graphTypeProperty().isEqualTo(ReactionGraphView.Type.reactantAssociationNetwork)))
+        // these items only apply to the full network: nothing can flow in the other networks
+        disableFullGraphItems.bind(disableGraphItems.or(graphView.graphTypeProperty().isNotEqualTo(ReactionGraphView.Type.fullNetwork))
                 .or(mainWindow.getReactionGraphView().getMoleculeFlowAnimation().playingProperty()));
 
         disableGraphItems.bind(Bindings.createBooleanBinding(() -> mainWindow.getInputReactionSystem().size() == 0 || mainWindow.getInputReactionSystem().size() > mainWindow.getMaxGraphDisplaySize(), mainWindow.maxGraphDisplaySizeProperty(), mainWindow.getInputReactionSystem().sizeProperty()));
@@ -122,6 +123,13 @@ public class MainWindowPresenter {
         controller.getInputTextArea().focusedProperty().addListener(focusListener);
         controller.getInputFoodTextArea().focusedProperty().addListener(focusListener);
 
+        // whenever the network is computed, it is computed for the input as it is now. A mistake in the input is reported
+        // once, and the network is then computed for the input as it was last read
+        graphView.setBeforeUpdate(() -> {
+            if (algorithmsRunning.get() == 0)
+                VerifyInput.verifyIfChanged(mainWindow);
+        });
+
         RecentFilesManager.getInstance().setFileOpener(FileOpenManager.getFileOpener());
         RecentFilesManager.getInstance().setupMenu(controller.getRecentFilesMenu());
 
@@ -138,7 +146,7 @@ public class MainWindowPresenter {
         controller.getOutputTabPane().getTabs().addListener((ListChangeListener<Tab>) z -> {
             while (z.next()) {
                 for (Tab tab : z.getAddedSubList()) {
-                    if (tab.getUserData() instanceof TextTab textTab) {
+                    if (tab instanceof TextTab textTab) {
                         final TextArea textArea = textTab.getTextArea();
                         textArea.focusedProperty().addListener(textAreaFocusChangeListener(controller, printableNode, textArea));
                     }
@@ -160,9 +168,11 @@ public class MainWindowPresenter {
         controller.getExportSelectedNodesMenuItem().disableProperty().bind(graphView.getNodeSelection().emptyProperty());
 
         controller.getExportListOfReactionsMenuItem().setOnAction(c -> {
-            final ExportList exportList = new ExportList(mainWindow);
-            MainWindowManager.getInstance().addAuxiliaryWindow(mainWindow, exportList.getStage());
-            exportList.getStage().show();
+            if (VerifyInput.verify(mainWindow)) {
+                final ExportList exportList = new ExportList(mainWindow);
+                MainWindowManager.getInstance().addAuxiliaryWindow(mainWindow, exportList.getStage());
+                exportList.getStage().show();
+            }
         });
         controller.getExportListOfReactionsMenuItem().disableProperty().bind(mainWindow.getInputReactionSystem().sizeProperty().isEqualTo(0));
 
@@ -181,7 +191,7 @@ public class MainWindowPresenter {
                 try (var w = FileUtils.getOutputWriterPossiblyZIPorGZIP(file.getPath())) {
                     NetworkIO.write(w, mainWindow.getDocument(), graphView);
                 } catch (IOException ex) {
-                    NotificationManager.showError("Save to GML failed: " + ex.getMessage());
+                    Messages.error(mainWindow, "Save to GML failed: " + ex.getMessage());
                 }
             }
 
@@ -192,7 +202,7 @@ public class MainWindowPresenter {
 
         controller.getCloseMenuItem().setOnAction(e -> {
             if (MainWindowManager.getInstance().size() > 1 && algorithmsRunning.get() > 0)
-                NotificationManager.showWarning(algorithmsRunning.get() + " computation(s) running, please cancel before closing");
+                Messages.warning(mainWindow, algorithmsRunning.get() + " computation(s) running, please cancel before closing");
             else {
                 graphView.getMoleculeFlowAnimation().setPlaying(false);
                 if (SaveBeforeClosingDialog.apply(mainWindow) != SaveBeforeClosingDialog.Result.cancel) {
@@ -231,6 +241,14 @@ public class MainWindowPresenter {
         });
         controller.getCutMenuItem().disableProperty().bind((controller.getInputTextArea().focusedProperty().or(controller.getInputFoodTextArea().focusedProperty())).not());
 
+        controller.getClearMenuItem().setOnAction(e -> {
+            for (var textArea : List.of(controller.getInputFoodTextArea(), controller.getInputTextArea())) {
+                if (textArea.isFocused() && textArea.getSelection().getLength() > 0)
+                    textArea.deleteText(textArea.getSelection());
+            }
+        });
+        controller.getClearMenuItem().disableProperty().bind((controller.getInputTextArea().focusedProperty().or(controller.getInputFoodTextArea().focusedProperty())).not());
+
         controller.getCopyMenuItem().setOnAction(e -> {
             if (controller.getInputFoodTextArea().isFocused())
                 controller.getInputFoodTextArea().copy();
@@ -244,8 +262,10 @@ public class MainWindowPresenter {
                 if (tab instanceof TextTab textTab) {
                     var text = textTab.getTextArea().getSelectedText();
                     if (text == null || text.isBlank()) {
-                        var system = mainWindow.getReactionSystem(textTab.getName());
-                        if (system != null) {
+                        var system = mainWindow.getDocument().getReactionSystems().get(textTab.getName()); // null, if the tab does not show a reaction system
+                        if (system == null || system.size() == 0)
+                            text = textTab.getTextArea().getText();
+                        else {
                             var w = new StringWriter();
                             try {
                                 ModelIO.write(system, w, true, mainWindow.getDocument().getReactionNotation(), mainWindow.getDocument().getArrowNotation());
@@ -294,7 +314,7 @@ public class MainWindowPresenter {
         controller.getComputeNetworkMenuItem().setOnAction(c -> {
             if (controller.getFullGraphRadioMenuItem().getToggleGroup().getSelectedToggle() == null) {
                 controller.getFullGraphRadioMenuItem().setSelected(true);
-            } else {
+            } else if (VerifyInput.verify(mainWindow)) { // the network is computed for the input as it is now
                 ComputeGraph.apply(mainWindow, controller);
                 controller.getNetworkTab().getTabPane().getSelectionModel().select(controller.getNetworkTab());
             }
@@ -311,7 +331,8 @@ public class MainWindowPresenter {
 
         controller.getNetworkTab().disableProperty().bind(controller.getRunRAFMenuItem().disableProperty().or(disableGraphItems));
         controller.getNetworkTab().selectedProperty().addListener((v, o, n) -> {
-            if (n && graphView.isEmpty() && !controller.getComputeNetworkMenuItem().isDisable())
+            // only if no network has been set up: one that is still being laid out must not be computed a second time
+            if (n && graphView.getReactionGraph().getNumberOfNodes() == 0 && !controller.getComputeNetworkMenuItem().isDisable())
                 controller.getComputeNetworkMenuItem().getOnAction().handle(null);
         });
 
@@ -340,7 +361,7 @@ public class MainWindowPresenter {
                 mainWindow.getInputReactionSystem().getFoods().forEach(molecules::remove);
 
                 if (molecules.isEmpty()) {
-                    NotificationManager.showWarning("No molecule types that are not contained in the food set");
+                    Messages.warning(mainWindow, "No molecule types that are not contained in the food set");
                 } else {
                     var moleculeNames = molecules.stream().map(MoleculeType::getName).toList();
                     var targetsDialog = new TargetsDialog(mainWindow.getStage(), moleculeNames);
@@ -419,7 +440,7 @@ public class MainWindowPresenter {
                 if (mainWindow.getInputReactionSystem().isInhibitorsPresent()) {
                     RunAlgorithm.apply(mainWindow, mainWindow.getInputReactionSystem(), new MuCAFAlgorithm(), runningListener, true);
                 } else
-                    NotificationManager.showWarning("Won't run MU CAF algorithm, no inhibitions present");
+                    Messages.warning(mainWindow, "Won't run MU CAF algorithm, no inhibitions present");
             }
         });
 
@@ -430,7 +451,7 @@ public class MainWindowPresenter {
                 if (mainWindow.getInputReactionSystem().isInhibitorsPresent()) {
                     RunAlgorithm.apply(mainWindow, mainWindow.getInputReactionSystem(), new URAFAlgorithm(), runningListener, true);
                 } else
-                    NotificationManager.showWarning("Won't run U RAF algorithm, no inhibitions present");
+                    Messages.warning(mainWindow, "Won't run U RAF algorithm, no inhibitions present");
             }
         });
         controller.getRunURAFMenuItem().disableProperty().bind(algorithmsRunning.isNotEqualTo(0).or(controller.getInputTextArea().textProperty().isEmpty()));
@@ -443,21 +464,33 @@ public class MainWindowPresenter {
                 if (mainWindow.getInputReactionSystem().isInhibitorsPresent()) {
                     RunMuCAFMultipleTimes.apply(mainWindow, controller, runningListener);
                 } else
-                    NotificationManager.showWarning("Won't run MU CAF algorithm, no inhibitions present");
+                    Messages.warning(mainWindow, "Won't run MU CAF algorithm, no inhibitions present");
             }
         });
         controller.getRunMuCAFMultipleTimesMenuItem().disableProperty().bind(algorithmsRunning.isNotEqualTo(0).or(controller.getInputTextArea().textProperty().isEmpty()));
 
-        controller.getSpontaneousInRafMenuItem().setOnAction(e -> ComputeNecessarilySpontaneousInRAF.apply(mainWindow, mainWindow.getInputReactionSystem(), controller, runningListener));
+        controller.getSpontaneousInRafMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                ComputeNecessarilySpontaneousInRAF.apply(mainWindow, mainWindow.getInputReactionSystem(), controller, runningListener);
+        });
         controller.getSpontaneousInRafMenuItem().disableProperty().bind(controller.getRunRAFMenuItem().disableProperty());
 
-        controller.getGreedyGrowMenuItem().setOnAction(e -> GreedilyGrowMaxCAF2MaxRAF.apply(mainWindow, mainWindow.getInputReactionSystem(), runningListener));
+        controller.getGreedyGrowMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                GreedilyGrowMaxCAF2MaxRAF.apply(mainWindow, mainWindow.getInputReactionSystem(), runningListener);
+        });
         controller.getGreedyGrowMenuItem().disableProperty().bind(controller.getRunRAFMenuItem().disableProperty());
 
-        controller.getReactionDependenciesMenuItem().setOnAction(e -> ComputeReactionDependencies.run(mainWindow));
+        controller.getReactionDependenciesMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                ComputeReactionDependencies.run(mainWindow);
+        });
         controller.getReactionDependenciesMenuItem().disableProperty().bind(controller.getRunRAFMenuItem().disableProperty());
 
-        controller.getMoleculeDependenciesMenuItem().setOnAction(e -> ComputeMoleculeDependencies.run(mainWindow));
+        controller.getMoleculeDependenciesMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                ComputeMoleculeDependencies.run(mainWindow);
+        });
         controller.getMoleculeDependenciesMenuItem().disableProperty().bind(controller.getRunRAFMenuItem().disableProperty());
 
         var disableRunProperty = new SimpleBooleanProperty(false);
@@ -479,7 +512,7 @@ public class MainWindowPresenter {
         controller.getDecreaseFontSizeMenuItem().setOnAction(e -> fontSize.set(fontSize.get() - 2));
         controller.getDecreaseFontSizeMenuItem().disableProperty().bind(fontSize.lessThanOrEqualTo(4));
 
-        controller.getLogTextArea().appendText(Basic.stopCollectingStdErr());
+        controller.getLogTextArea().appendText(CatReNet.stopCollectingStdErr());
 
         controller.getShowUserManualMenuItem().setOnAction(e -> ProgramProperties.getHostServices().showDocument(Version.WEBSITE_URL));
 
@@ -544,6 +577,20 @@ public class MainWindowPresenter {
                     graphView.getEdgeSelection().clearSelection();
             });
 
+            // the animation takes the catalysts of a reaction from the catalyst edges that are drawn. So it is not available
+            // while catalyst edges or the formal food item are suppressed: reactions would then run as if not catalyzed
+            final var disableAnimation = disableFullGraphItems.or(graphView.getMoleculeFlowAnimation().playingProperty())
+                    .or(graphView.suppressCatalystEdgesProperty()).or(graphView.suppressFormalFoodProperty());
+
+            // when the animation stops, for whatever reason, no animation item stays checked
+            graphView.getMoleculeFlowAnimation().playingProperty().addListener((c, o, n) -> {
+                if (!n) {
+                    controller.getAnimateCAFCheckMenuItem().setSelected(false);
+                    controller.getAnimateRAFCheckMenuItem().setSelected(false);
+                    controller.getAnimateMaxRAFCheckMenuItem().setSelected(false);
+                }
+            });
+
             controller.getAnimateCAFCheckMenuItem().selectedProperty().addListener((c, o, n) -> {
                 if (n) {
                     controller.getAnimateRAFCheckMenuItem().setSelected(false);
@@ -554,7 +601,7 @@ public class MainWindowPresenter {
                     graphView.getMoleculeFlowAnimation().setPlaying(false);
                 }
             });
-            controller.getAnimateCAFCheckMenuItem().disableProperty().bind(disableFullGraphItems.or(graphView.getMoleculeFlowAnimation().playingProperty()));
+            controller.getAnimateCAFCheckMenuItem().disableProperty().bind(disableAnimation);
 
             controller.getAnimateRAFCheckMenuItem().selectedProperty().addListener((c, o, n) -> {
                 if (n) {
@@ -566,7 +613,7 @@ public class MainWindowPresenter {
                     graphView.getMoleculeFlowAnimation().setPlaying(false);
                 }
             });
-            controller.getAnimateRAFCheckMenuItem().disableProperty().bind(disableFullGraphItems.or(graphView.getMoleculeFlowAnimation().playingProperty()));
+            controller.getAnimateRAFCheckMenuItem().disableProperty().bind(disableAnimation);
 
             controller.getAnimateMaxRAFCheckMenuItem().selectedProperty().addListener((c, o, n) -> {
                 if (n) {
@@ -578,7 +625,7 @@ public class MainWindowPresenter {
                     graphView.getMoleculeFlowAnimation().setPlaying(false);
                 }
             });
-            controller.getAnimateMaxRAFCheckMenuItem().disableProperty().bind(disableFullGraphItems.or(graphView.getMoleculeFlowAnimation().playingProperty()));
+            controller.getAnimateMaxRAFCheckMenuItem().disableProperty().bind(disableAnimation);
 
             controller.getStopAnimationMenuItem().setOnAction(e -> {
                 graphView.getMoleculeFlowAnimation().setPlaying(false);
@@ -616,7 +663,8 @@ public class MainWindowPresenter {
 
         final var noGraphTypeSet = new RadioMenuItem();
         final var graphTypeButtonGroup = new ToggleGroup();
-        graphTypeButtonGroup.getToggles().addAll(controller.getFullGraphRadioMenuItem(), controller.getReactantAssociationRadioMenuItem(), controller.getAssociationGraphRadioMenuItem(), controller.getReactantAssociationRadioMenuItem(),
+        graphTypeButtonGroup.getToggles().addAll(controller.getFullGraphRadioMenuItem(), controller.getReactantAssociationRadioMenuItem(), controller.getAssociationGraphRadioMenuItem(),
+                controller.getReactionDependencyGraphRadioMenuItem(), controller.getMoleculeDependencyGraphRadioMenuItem(),
                 controller.getReactionsStratificationNetworkRadioItem(),
                 controller.getReactionsRequiredMoleculesStratificationNetworkMenuItem(),
                 controller.getReactionsAllMoleculesStratificationNetworkRadioItem(),
@@ -784,21 +832,41 @@ public class MainWindowPresenter {
 		controller.getClearLogMenuItem().setOnAction(e -> controller.getLogTextArea().clear());
 		controller.getClearLogMenuItem().disableProperty().bind(controller.getLogTextArea().lengthProperty().isEqualTo(0));
 
-        controller.getListFoodMenuItem().setOnAction(e -> reportList(mainWindow.getInputReactionSystem(), "Food", controller));
+        controller.getListFoodMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                reportList(mainWindow.getInputReactionSystem(), "Food", controller);
+        });
         controller.getListFoodMenuItem().disableProperty().bind(disableRunProperty);
 
-        controller.getListReactionsMenuItem().setOnAction(e -> reportList(mainWindow.getInputReactionSystem(), "Reactions", controller));
+        controller.getListReactionsMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                reportList(mainWindow.getInputReactionSystem(), "Reactions", controller);
+        });
         controller.getListReactionsMenuItem().disableProperty().bind(disableRunProperty);
-        controller.getListReactantsMenuItem().setOnAction(e -> reportList(mainWindow.getInputReactionSystem(), "Reactants", controller));
+        controller.getListReactantsMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                reportList(mainWindow.getInputReactionSystem(), "Reactants", controller);
+        });
         controller.getListReactantsMenuItem().disableProperty().bind(disableRunProperty);
-        controller.getListProductsMenuItem().setOnAction(e -> reportList(mainWindow.getInputReactionSystem(), "Products", controller));
+        controller.getListProductsMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                reportList(mainWindow.getInputReactionSystem(), "Products", controller);
+        });
         controller.getListProductsMenuItem().disableProperty().bind(disableRunProperty);
-        controller.getListCatalystsMenuItem().setOnAction(e -> reportList(mainWindow.getInputReactionSystem(), "Catalysts", controller));
+        controller.getListCatalystsMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                reportList(mainWindow.getInputReactionSystem(), "Catalysts", controller);
+        });
         controller.getListCatalystsMenuItem().disableProperty().bind(disableRunProperty);
-        controller.getListInhibitorsMenuItem().setOnAction(e -> reportList(mainWindow.getInputReactionSystem(), "Inhibitors", controller));
+        controller.getListInhibitorsMenuItem().setOnAction(e -> {
+            if (VerifyInput.verify(mainWindow))
+                reportList(mainWindow.getInputReactionSystem(), "Inhibitors", controller);
+        });
         controller.getListInhibitorsMenuItem().disableProperty().bind(disableRunProperty);
 
         controller.getStratifyReactionsAndMoleculesMenuItem().setOnAction(e -> {
+            if (!VerifyInput.verify(mainWindow))
+                return;
             var text = Stratification.report(mainWindow.getInputReactionSystem());
             controller.getLogTextArea().setText(controller.getLogTextArea().getText() + "\n" + text);
             selectLogTab(controller);
@@ -934,15 +1002,8 @@ public class MainWindowPresenter {
 
     private static ChangeListener<Boolean> textAreaFocusChangeListener(MainWindowController controller, ObjectProperty<Node> printableNode, TextArea textArea) {
         return (c, o, n) -> {
-            if (n) {
-                controller.getWrapTextMenuItem().setDisable(false);
-                controller.getWrapTextMenuItem().selectedProperty().bindBidirectional(textArea.wrapTextProperty());
+            if (n)
                 printableNode.set(textArea);
-
-            } else {
-                controller.getWrapTextMenuItem().setDisable(true);
-                controller.getWrapTextMenuItem().selectedProperty().unbindBidirectional(textArea.wrapTextProperty());
-            }
         };
     }
 
@@ -1017,15 +1078,12 @@ public class MainWindowPresenter {
 
     }
 
+	/**
+	 * opens text, such as the content of the clipboard, as a new untitled document. Nothing is written to disk
+	 */
 	public static void openString(String string) {
-		if (string != null && !string.isBlank()) {
-			try {
-				var file = FileUtils.getUniqueFileName(ProgramProperties.get("SaveFileDir", System.getProperty("user.dir")), "Untitled", ".crs");
-				FileUtils.writeLinesToFile(List.of(string), file.getPath(), false);
-				FileOpenManager.getFileOpener().accept(file.getPath());
-			} catch (IOException ignored) {
-			}
-		}
+		if (string != null && !string.isBlank())
+			(new FileOpener()).accept(FileUtils.PREFIX_TO_INDICATE_TO_PARSE_FILENAME_STRING + string, "Untitled.crs", null);
 	}
 
     private Consumer<MainWindow> additionalCommonMenuSetup = null;

@@ -21,6 +21,7 @@ package catrenet.io;
 
 import catrenet.model.ReactionSystem;
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
 import javafx.stage.FileChooser;
 import jloda.fx.util.FileChooserManager;
 import jloda.fx.util.ProgramProperties;
@@ -29,9 +30,7 @@ import jloda.fx.util.TextFileFilter;
 import jloda.fx.window.NotificationManager;
 import jloda.util.FileUtils;
 
-import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
 
 /**
@@ -44,7 +43,7 @@ public class Save {
      *
 	 */
     public static void apply(File file, MainWindow window, ReactionSystem reactionSystem) throws IOException {
-        try (BufferedWriter w = new BufferedWriter(new FileWriter(file))) {
+        try (var w = FileUtils.getOutputWriterPossiblyZIPorGZIP(file.getPath())) { // compressed, if the name ends on .gz
             ModelIO.write(reactionSystem, w, true, window.getDocument().getReactionNotation(), window.getDocument().getArrowNotation());
         }
     }
@@ -57,7 +56,7 @@ public class Save {
     public static void saveInput(File file, MainWindow window) throws IOException {
         final var controller = window.getController();
         final var content = ModelIO.compose(controller.getInputFoodTextArea().getText(), controller.getInputTextArea().getText(), window.getDocument().isFoodLast());
-        try (BufferedWriter w = new BufferedWriter(new FileWriter(file))) {
+        try (var w = FileUtils.getOutputWriterPossiblyZIPorGZIP(file.getPath())) { // compressed, if the name ends on .gz
             w.write(window.getDocument().isWindowsLineEnds() ? content.replace("\n", "\r\n") : content);
         }
     }
@@ -94,7 +93,7 @@ public class Save {
 				window.getDocument().setDirty(false);
                 return true;
             } catch (IOException ex) {
-                NotificationManager.showError("Save failed: " + ex);
+                Messages.error(window, "Save failed: " + ex.getMessage());
             }
         }
         return false;

@@ -25,6 +25,7 @@ import catrenet.view.ReactionGraphView;
 import catrenet.action.VerifyInput;
 import catrenet.settings.ReactionNotation;
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
 import jloda.fx.util.RecentFilesManager;
 import jloda.fx.window.MainWindowManager;
 import jloda.fx.window.NotificationManager;
@@ -61,14 +62,12 @@ public class FileOpener implements Consumer<String> {
 
             if (ImportWimsFormat.isInWimsFormat(fileName)) {
                 inputLines = ImportWimsFormat.importToString(fileName);
-				window.getDocument().setFileName(FileUtils.getFileWithNewUniqueName(FileUtils.replaceFileSuffix(fileName, ".crs")).getPath());
 				imported = true;
             } else {
 				inputLines = FileUtils.getLinesFromFile(fileName);
-				window.getDocument().setFileName(title);
 				var lines = FileUtils.getFirstLinesFromFile(new File(fileName), 10);
                 if (lines == null)
-					throw new IOException("Can't read file: " + title);
+					throw new IOException("Can't read file");
 				imported = false;
             }
 
@@ -76,6 +75,9 @@ public class FileOpener implements Consumer<String> {
             if (ReactionNotation.detectNotation(inputLines) == null) {
                 throw new IOException("Couldn't detect 'full', 'sparse' or 'tabbed' file format");
             }
+
+			// only now, so that a file that can't be opened leaves the window as it was
+			window.getDocument().setFileName(imported && !fileName.startsWith(FileUtils.PREFIX_TO_INDICATE_TO_PARSE_FILENAME_STRING) ? FileUtils.getFileWithNewUniqueName(FileUtils.replaceFileSuffix(fileName, ".crs")).getPath() : title);
 
 			// the text is shown as it is written in the file, so that saving it keeps comments, coefficients and formatting
 			var text = ModelIO.split(inputLines);
@@ -88,24 +90,18 @@ public class FileOpener implements Consumer<String> {
 			if (fileName.equals(title))
 				RecentFilesManager.getInstance().insertRecentFile(fileName);
 
-			final var error = VerifyInput.update(window);
-			if (error == null) {
+			// if the file contains a mistake, its text is shown all the same, so that the mistake can be corrected
+			if (VerifyInput.verify(window, "File '" + FileUtils.getFileNameWithoutPath(title) + "' contains a mistake. ")) {
 				var infoString = "\nRead " + reactionSystem.size() + " reactions" + (reactionSystem.getNumberOfTwoWayReactions() > 0 ? " (" + reactionSystem.getNumberOfTwoWayReactions() + " two-way)" : "")
-								 + " and " + reactionSystem.getFoods().size() + " food items from file: " + FileUtils.getFileNameWithoutPath(title);
+								 + " and " + reactionSystem.getNumberOfFoodItems() + " food items from file: " + FileUtils.getFileNameWithoutPath(title);
 
 				NotificationManager.showInformation(infoString);
 				window.getLogStream().println(infoString);
-
-				VerifyInput.noteInhibitions(window);
-			} else { // the text is shown, so that the error can be corrected
-				var errorString = "File '" + FileUtils.getFileNameWithoutPath(title) + "' contains an error: " + error;
-				NotificationManager.showError(errorString);
-				window.getLogStream().println("\n" + errorString);
 			}
 
 			window.getReactionGraphView().setLayoutType(ReactionGraphView.LayoutType.ForceDirected); // a newly opened file is first drawn with the force-directed layout
         } catch (Exception e) {
-            NotificationManager.showError("Open file '" + fileName + "' failed: " + e.getMessage());
+            Messages.error(window, "Can't open file '" + FileUtils.getFileNameWithoutPath(title) + "': " + e.getMessage());
         }
     }
 }

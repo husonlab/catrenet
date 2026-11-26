@@ -45,7 +45,7 @@
                          </MenuButton>
                          <Button fx:id="addButton" mnemonicParsing="false" text="Add">
                              <tooltip>
-                                 <Tooltip text="Add molecule to list of targerts"/>
+                                 <Tooltip text="Add molecule to list of targets"/>
                              </tooltip>
                          </Button>
                      </children>

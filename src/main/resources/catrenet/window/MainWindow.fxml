@@ -48,7 +48,7 @@
                                                     </tooltip>
                                                 </ToggleButton>
                                                 <ToggleButton fx:id="settingsButton" mnemonicParsing="false"
-                                                              text="Sidebar"/>
+                                                              text="Settings"/>
                                                 <MenuButton fx:id="fileMenuButton" maxHeight="-Infinity"
                                                             maxWidth="-Infinity" minHeight="-Infinity"
                                                             minWidth="-Infinity" mnemonicParsing="false" text="Recent">
@@ -203,7 +203,7 @@
                                                                                 <Button fx:id="redoReactionsButton"
                                                                                         mnemonicParsing="false"
                                                                                         text="Redo"/>
-                                                                                <Label text="Input  reactions:"/>
+                                                                                <Label text="Input reactions:"/>
                                                                                 <Label fx:id="inputReactionsSizeLabel"
                                                                                        text="0" textFill="LIGHTGRAY">
                                                                                     <padding>
@@ -398,10 +398,10 @@
                     <menus>
                         <Menu fx:id="fileMenu" mnemonicParsing="false" text="File">
                             <items>
-                                <MenuItem fx:id="newMenuItem" mnemonicParsing="false" text="New...">
+                                <MenuItem fx:id="newMenuItem" mnemonicParsing="false" text="New">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="N" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="N" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <MenuItem fx:id="newPolymerModelMenuItem" mnemonicParsing="false"
@@ -409,8 +409,8 @@
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="openMenuItem" mnemonicParsing="false" text="Open...">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="O" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="O" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <Menu fx:id="recentFilesMenu" mnemonicParsing="false" text="Recent"/>
@@ -433,29 +433,29 @@
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="saveMenuItem" mnemonicParsing="false" text="Save...">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="S" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="S" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="pageSetupMenuItem" mnemonicParsing="false" text="Page Setup..."/>
                                 <MenuItem fx:id="printMenuItem" mnemonicParsing="false" text="Print...">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="P" control="UP" meta="DOWN" shift="DOWN"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="P" control="UP" meta="UP" shift="DOWN"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="closeMenuItem" mnemonicParsing="false" text="Close">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="W" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="W" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <MenuItem fx:id="quitMenuItem" mnemonicParsing="false" text="Quit">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="Q" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="Q" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                             </items>
@@ -464,48 +464,48 @@
                             <items>
                                 <MenuItem fx:id="undoMenuItem" mnemonicParsing="false" text="Undo">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="Z" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="Z" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <MenuItem fx:id="redoMenuItem" mnemonicParsing="false" text="Redo"/>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="cutMenuItem" mnemonicParsing="false" text="Cut">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="X" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="X" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <MenuItem fx:id="copyMenuItem" mnemonicParsing="false" text="Copy">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="C" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="C" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <MenuItem fx:id="pasteMenuItem" mnemonicParsing="false" text="Paste">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="V" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="V" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="clearMenuItem" mnemonicParsing="false" text="Clear">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="BACK_SPACE" control="UP" meta="DOWN"
-                                                            shift="UP" shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="BACK_SPACE" control="UP" meta="UP"
+                                                            shift="UP" shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="findMenuItem" mnemonicParsing="false" text="Find...">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="F" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="F" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <MenuItem fx:id="findAgainMenuItem" mnemonicParsing="false" text="Find Again">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="G" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="G" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
@@ -521,18 +521,18 @@
                             <items>
                                 <MenuItem fx:id="selectAllMenuItem" mnemonicParsing="false" text="Select All">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="A" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="A" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <MenuItem fx:id="selectNoneMenuItem" mnemonicParsing="false" text="Select None">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="A" control="UP" meta="DOWN" shift="DOWN"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="A" control="UP" meta="UP" shift="DOWN"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
-                                <MenuItem fx:id="selectInvertedMenuItem" mnemonicParsing="false" text="Select Invert">
+                                <MenuItem fx:id="selectInvertedMenuItem" mnemonicParsing="false" text="Invert Selection">
                                     <accelerator>
                                         <KeyCodeCombination alt="UP" code="I" control="UP" meta="UP" shift="UP"
                                                             shortcut="DOWN"/>
@@ -577,19 +577,9 @@
                                 </MenuItem>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="selectForwardNodesMenuItem" mnemonicParsing="false"
-                                          text="Select Forward Nodes">
-                                    <accelerator>
-                                        <KeyCodeCombination alt="UP" code="R" control="UP" meta="UP" shift="DOWN"
-                                                            shortcut="DOWN"/>
-                                    </accelerator>
-                                </MenuItem>
+                                          text="Select Forward Nodes"/>
                                 <MenuItem fx:id="selectConnectedComponentMenuItem" mnemonicParsing="false"
-                                          text="Select Connected Component">
-                                    <accelerator>
-                                        <KeyCodeCombination alt="UP" code="R" control="UP" meta="UP" shift="DOWN"
-                                                            shortcut="DOWN"/>
-                                    </accelerator>
-                                </MenuItem>
+                                          text="Select Connected Component"/>
                                 <MenuItem fx:id="selectFromPreviousWindowMenuItem" mnemonicParsing="false"
                                           text="Select From Previous Window">
                                     <accelerator>
@@ -621,7 +611,7 @@
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <Menu fx:id="listMenu" mnemonicParsing="false" text="List">
                                     <items>
-                                        <MenuItem fx:id="clearLogMenuItem" mnemonicParsing="false" text="Clear"/>
+                                        <MenuItem fx:id="clearLogMenuItem" mnemonicParsing="false" text="Clear Log"/>
                                         <SeparatorMenuItem mnemonicParsing="false"/>
                                         <MenuItem fx:id="listFoodMenuItem" mnemonicParsing="false" text="List Food"/>
                                         <MenuItem fx:id="listReactionsMenuItem" mnemonicParsing="false"
@@ -726,7 +716,7 @@
                                           text="Stratify Reactions and Molecules"/>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <CheckMenuItem fx:id="computeImportanceCheckMenuItem" mnemonicParsing="false"
-                                               text="Compute  Importance"/>
+                                               text="Compute Importance"/>
                             </items>
                         </Menu>
                         <Menu fx:id="networkMenu" mnemonicParsing="false" text="Network">
@@ -736,8 +726,8 @@
                             <items>
                                 <MenuItem fx:id="computeNetworkMenuItem" mnemonicParsing="false" text="Recompute">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="V" control="UP" meta="DOWN" shift="DOWN"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="V" control="UP" meta="UP" shift="DOWN"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
@@ -753,7 +743,7 @@
                                 <CheckMenuItem fx:id="suppressCatalystEdgesMenuItem" mnemonicParsing="false"
                                                text="Suppress Catalyst Edges"/>
                                 <CheckMenuItem fx:id="useMultiCopyFoodNodesMenuItem" mnemonicParsing="false"
-                                               text="Use Multicopy Food  Nodes"/>
+                                               text="Use Multicopy Food Nodes"/>
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <RadioMenuItem fx:id="reactionDependencyGraphRadioMenuItem" mnemonicParsing="false"
                                                text="Reaction-Dependency Network"/>
@@ -764,7 +754,7 @@
                                                text="Stratification Network (Reactions Only)"/>
                                 <RadioMenuItem fx:id="reactionsRequiredMoleculesStratificationNetworkMenuItem"
                                                mnemonicParsing="false"
-                                               text="Stratification Network  (Reactions and Required Molecules)"/>
+                                               text="Stratification Network (Reactions and Required Molecules)"/>
                                 <RadioMenuItem fx:id="reactionsAllMoleculesStratificationNetworkRadioItem"
                                                mnemonicParsing="false"
                                                text="Stratification Network (Reactions and All Molecules)"/>
@@ -780,8 +770,8 @@
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="showNodeLabels" mnemonicParsing="false" text="Show/Hide Node Labels">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="L" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="L" control="UP" meta="UP" shift="UP"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                             </items>
@@ -806,8 +796,8 @@
                                 <SeparatorMenuItem mnemonicParsing="false"/>
                                 <MenuItem fx:id="stopAnimationMenuItem" mnemonicParsing="false" text="Stop Animation">
                                     <accelerator>
-                                        <KeyCodeCombination alt="UP" code="SPACE" control="UP" meta="DOWN" shift="UP"
-                                                            shortcut="UP"/>
+                                        <KeyCodeCombination alt="UP" code="SPACE" control="UP" meta="UP" shift="DOWN"
+                                                            shortcut="DOWN"/>
                                     </accelerator>
                                 </MenuItem>
                             </items>

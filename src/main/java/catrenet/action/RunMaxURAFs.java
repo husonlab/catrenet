@@ -23,6 +23,7 @@ import catrenet.algorithm.MaxURAFsAlgorithm;
 import catrenet.io.ModelIO;
 import catrenet.model.ReactionSystem;
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
 import javafx.beans.value.ChangeListener;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
@@ -51,10 +52,11 @@ public class RunMaxURAFs {
         if (!VerifyInput.verify(window))
             return;
 
-        final var input = window.getInputReactionSystem();
+        final var input = window.getInputReactionSystem().shallowCopy(); // the computation works on a copy, because the input can change while it runs
+        input.updateIsInhibitorsPresent();
 
         if (!input.isInhibitorsPresent()) {
-            NotificationManager.showWarning("Won't compute uRAFs, no inhibitions present");
+            Messages.warning(window, "Won't compute uRAFs, no inhibitions present");
             return;
         }
 

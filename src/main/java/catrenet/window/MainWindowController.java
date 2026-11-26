@@ -21,6 +21,8 @@ package catrenet.window;
 
 import javafx.beans.InvalidationListener;
 import javafx.beans.binding.Bindings;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyCharacterCombination;
@@ -692,11 +694,19 @@ public class MainWindowController {
 			RunAfterAWhile.applyInFXThread(parsedReactionsTextArea, () -> parsedReactionsTextArea.positionCaret(parsedReactionsTextArea.getText().length()));
 		});
 
-		NotificationManager.setShowNotifications(false);
-		showNotificationsCheckMenuItem.selectedProperty().addListener((v, o, n) -> NotificationManager.setShowNotifications(n));
+		showNotificationsCheckMenuItem.selectedProperty().bindBidirectional(showNotifications);
 	}
 
 	private SplittableTabPane outputSplittableTabPane;
+
+	// whether to show notifications. This is one setting for all windows and it is kept between sessions. Notifications
+	// are off, unless the user has switched them on. Errors and warnings are written to the Log tab in either case
+	private static final BooleanProperty showNotifications = new SimpleBooleanProperty(ProgramProperties.get("ShowNotifications", false));
+
+	static {
+		NotificationManager.setShowNotifications(showNotifications.get());
+		showNotifications.addListener((v, o, n) -> NotificationManager.setShowNotifications(n));
+	}
 
 	private ContextMenu networkTabContextMenu;
 

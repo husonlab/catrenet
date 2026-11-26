@@ -32,6 +32,7 @@ public class Document {
     private final StringProperty fileName = new SimpleStringProperty("Untitled");
     private final BooleanProperty dirty = new SimpleBooleanProperty(false);
     private final BooleanProperty warnedAboutInhibitions = new SimpleBooleanProperty(false);
+    private boolean warnedAboutCoefficients = false;
     private boolean foodLast = false; // in the file, the food lines come after the reactions, and are saved there again
     private boolean windowsLineEnds = false; // the file uses Windows line ends, and is saved with them again
     private boolean inputTextChanged = false; // the input text has changed since the input reaction system was last parsed from it
@@ -93,6 +94,14 @@ public class Document {
 
     public void setFileName(String fileName) {
         this.fileName.set(fileName);
+    }
+
+    public boolean isWarnedAboutCoefficients() {
+        return warnedAboutCoefficients;
+    }
+
+    public void setWarnedAboutCoefficients(boolean warnedAboutCoefficients) {
+        this.warnedAboutCoefficients = warnedAboutCoefficients;
     }
 
     public boolean isFoodLast() {

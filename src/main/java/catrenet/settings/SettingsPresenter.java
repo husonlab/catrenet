@@ -23,6 +23,7 @@ import catrenet.io.ModelIO;
 import catrenet.view.EdgeView;
 import catrenet.view.NodeView;
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
 import javafx.beans.InvalidationListener;
 import javafx.beans.binding.Bindings;
 import javafx.collections.ListChangeListener;
@@ -55,9 +56,9 @@ public class SettingsPresenter {
 			controller.getMoleculeNodeStyleCBox().getItems().addAll(NodeView.NodeStyle.values());
 			ProgramProperties.track("moleculeNodeStyle", controller.getMoleculeNodeStyleCBox().valueProperty(), NodeView.NodeStyle::valueOf, nodeView.getMoleculeNodeShape());
 
-			ProgramProperties.track("reactionNodeColor", controller.getReactionNodesColorCBox().valueProperty(), nodeView.getReactionNodeFillColor());
-			ProgramProperties.track("foodNodeColor", controller.getFoodNodesColorCBox().valueProperty(), nodeView.getFoodNodeFillColor());
-			ProgramProperties.track("moleculeNodeColor", controller.getMoleculeNodesColorCBox().valueProperty(), nodeView.getMoleculeNodeFillColor());
+			ProgramProperties.track("reactionNodeFillColor", controller.getReactionNodesColorCBox().valueProperty(), nodeView.getReactionNodeFillColor());
+			ProgramProperties.track("foodNodeFillColor", controller.getFoodNodesColorCBox().valueProperty(), nodeView.getFoodNodeFillColor());
+			ProgramProperties.track("moleculeNodeFillColor", controller.getMoleculeNodesColorCBox().valueProperty(), nodeView.getMoleculeNodeFillColor());
 
 			var values = Arrays.asList(1, 2, 4, 6, 8, 10, 12, 16, 20);
 
@@ -81,13 +82,13 @@ public class SettingsPresenter {
 			ProgramProperties.track("catalystEdgeStyle", controller.getCatalystEdgeStyleCBox().valueProperty(), EdgeView.EdgeStyle::valueOf, edgeView.getCatalystEdgeStyle());
 
 			controller.getInhibitionEdgeStyleCBox().getItems().addAll(EdgeView.EdgeStyle.values());
-			ProgramProperties.track("inhibitorEdgeStyle", controller.getInhibitionEdgeStyleCBox().valueProperty(), EdgeView.EdgeStyle::valueOf, edgeView.getInhibitionEdgeStyle());
+			ProgramProperties.track("inhibitionEdgeStyle", controller.getInhibitionEdgeStyleCBox().valueProperty(), EdgeView.EdgeStyle::valueOf, edgeView.getInhibitionEdgeStyle());
 
 			controller.getReactionEdgesColorCBox().setValue(edgeView.getReactionColor());
 
 			ProgramProperties.track("reactionEdgeColor", controller.getReactionEdgesColorCBox().valueProperty(), edgeView.getReactionColor());
 			ProgramProperties.track("catalystEdgeColor", controller.getCatlystEdgesColorCBox().valueProperty(), edgeView.getCatalystColor());
-			ProgramProperties.track("inhibitorEdgeColor", controller.getInhibitorEdgesColorCBox().valueProperty(), edgeView.getInhibitionColor());
+			ProgramProperties.track("inhibitionEdgeColor", controller.getInhibitorEdgesColorCBox().valueProperty(), edgeView.getInhibitionColor());
 
 			var values = Arrays.asList(1, 2, 4, 6, 8, 10, 12, 16, 20);
 
@@ -98,7 +99,7 @@ public class SettingsPresenter {
 			ProgramProperties.track("catalystEdgeWidth", controller.getCatalystEdgesLineWidthCBox().valueProperty(), Integer::parseInt, edgeView.getCatalystEdgeWidth());
 
 			controller.getInhibitionEdgesLineWidthCBox().getItems().addAll(values);
-			ProgramProperties.track("inhibitorEdgeWidth", controller.getInhibitionEdgesLineWidthCBox().valueProperty(), Integer::parseInt, edgeView.getInhibitionEdgeWidth());
+			ProgramProperties.track("inhibitionEdgeWidth", controller.getInhibitionEdgesLineWidthCBox().valueProperty(), Integer::parseInt, edgeView.getInhibitionEdgeWidth());
 		}
 
 		{
@@ -137,11 +138,8 @@ public class SettingsPresenter {
 			}
 		}
 
-		controller.getWrapTextCheckBox().selectedProperty().addListener((v, o, n) -> {
-			for (var textArea : BasicFX.getAllRecursively(mainWindow.getStage().getScene().getRoot(), TextArea.class)) {
-				textArea.setWrapText(n);
-			}
-		});
+		// the same setting as View -> Wrap Text, which applies to all text areas
+		controller.getWrapTextCheckBox().selectedProperty().bindBidirectional(mainWindow.getController().getWrapTextMenuItem().selectedProperty());
 
 		controller.getIterationsTextField().setText(String.valueOf(mainWindow.getReactionGraphView().getEmbeddingIterations()));
 		controller.getIterationsTextField().textProperty().addListener((v, o, n) -> {
@@ -187,11 +185,11 @@ public class SettingsPresenter {
 			controller.getActiveDisplayLabelsCheckBox().selectedProperty().bindBidirectional(mainWindow.getDocument().useDisplayLabelsProperty());
 			controller.getDisplayLabelListView().getItems().addListener((ListChangeListener<? super Pair<String, String>>) e -> {
 				while (e.next()) {
-					for (var item : e.getAddedSubList()) {
-						mainWindow.getDocument().getDisplayLabelsMap().put(item.getFirst(), item.getSecond());
-					}
 					for (var item : e.getRemoved()) {
 						mainWindow.getDocument().getDisplayLabelsMap().remove(item.getFirst());
+					}
+					for (var item : e.getAddedSubList()) {
+						mainWindow.getDocument().getDisplayLabelsMap().put(item.getFirst(), item.getSecond());
 					}
 				}
 			});
@@ -274,7 +272,7 @@ public class SettingsPresenter {
 					controller.getInputTextArea().setText(reactionsText);
 					controller.getInputFoodTextArea().setText(foodText);
 				} catch (IOException ex) { // leave the text as it is, so that nothing that was typed is lost
-					NotificationManager.showWarning("Input not rewritten in the new notation, because it contains an error: " + ex.getMessage());
+					Messages.warning(mainWindow, "Input not rewritten in the new notation, because it contains a mistake. " + ex.getMessage());
 				}
 			}
 			mainWindow.getTabManager().clearAll();

@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
  */
 public class WarnAboutMissingMoleculesOrUnusedFood {
     public static void run(MainWindow mainWindow) {
-        final ReactionSystem inputReactions = mainWindow.getInputReactionSystem();
+        final ReactionSystem inputReactions = mainWindow.getInputReactionSystem().shallowCopy(); // a copy, because the input can change while this runs
         final MainWindowController controller = mainWindow.getController();
 
         final AService<Result> aService = new AService<>(() -> {

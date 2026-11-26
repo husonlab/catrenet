@@ -56,7 +56,7 @@ public class ListViewUtils {
 				Runnable saveKey = () -> {
 					if (keyField.getUserData() instanceof Pair pair) {
 						var item = (Pair<String, String>) pair;
-						if (enforceUniqueKeys || items.stream().filter(p -> p != item).noneMatch(p -> p.getFirst().equals(keyField.getText()))) {
+						if (!enforceUniqueKeys || items.stream().filter(p -> p != item).noneMatch(p -> p.getFirst().equals(keyField.getText()))) {
 							var index = items.indexOf(item);
 							Platform.runLater(() -> items.set(index, new Pair<>(keyField.getText(), item.getSecond())));
 						}

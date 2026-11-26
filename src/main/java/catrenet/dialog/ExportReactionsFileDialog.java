@@ -24,6 +24,7 @@ import catrenet.io.FileOpener;
 import catrenet.io.Save;
 import catrenet.model.ReactionSystem;
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
 import javafx.stage.FileChooser;
@@ -93,7 +94,7 @@ public class ExportReactionsFileDialog {
 					}
 				}
 			} catch (IOException ex) {
-				NotificationManager.showError("Export failed: " + ex);
+				Messages.error(window, "Export failed: " + ex.getMessage());
 			}
 		}
 	}

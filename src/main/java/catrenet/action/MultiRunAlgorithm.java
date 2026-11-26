@@ -42,8 +42,9 @@ public class MultiRunAlgorithm {
      * run an algorithm, return the resulting model and write to text area
      *
 	 */
-    public static void apply(MainWindow window, final ReactionSystem inputReactions, AlgorithmBase algorithm, TextArea textArea, int numberOfRuns, ChangeListener<Boolean> runningListener) {
+    public static void apply(MainWindow window, final ReactionSystem liveInputReactions, AlgorithmBase algorithm, TextArea textArea, int numberOfRuns, ChangeListener<Boolean> runningListener) {
         final MainWindowController controller = window.getController();
+        final var inputReactions = liveInputReactions.shallowCopy(); // the computation works on a copy, because the input can change while it runs
 
         final AService<Collection<Pair<ReactionSystem, Integer>>> service = new AService<>(controller.getBottomFlowPane());
         service.setCallable(() -> {

@@ -56,7 +56,7 @@ public class SaveBeforeClosingDialog {
             final var result = alert.showAndWait();
             if (result.isPresent()) {
                 if (result.get() == buttonTypeYes) {
-                    return Save.showSaveDialog(mainWindow) ? Result.save : Result.close;
+                    return Save.showSaveDialog(mainWindow) ? Result.save : Result.cancel; // not saved: keep the window open
                 } else return result.get() == buttonTypeNo ? Result.close : Result.cancel;
             }
             return Result.cancel; // canceled

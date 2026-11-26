@@ -48,20 +48,20 @@ public class RunAlgorithm {
 
         if (updateParsedInputTab) {
             controller.getParsedReactionsTextArea().setText(String.format("# Input has %,d reactions (%,d two-way and %,d one-way) on %,d food items\n\n%s",
-                    inputReactions.size(), inputReactions.getNumberOfTwoWayReactions(), inputReactions.getNumberOfOneWayReactions(), inputReactions.getFoodSize(),
+                    inputReactions.size(), inputReactions.getNumberOfTwoWayReactions(), inputReactions.getNumberOfOneWayReactions(), inputReactions.getNumberOfFoodItems(),
                     ModelIO.toString(window.getInputReactionSystem().sorted(), true, window.getDocument().getReactionNotation(), window.getDocument().getArrowNotation())));
 
             WarnAboutMissingMoleculesOrUnusedFood.run(window);
         }
 
-        var result = window.getReactionSystem(algorithm.getName());
+        final var input = inputReactions.shallowCopy(); // the computation works on a copy, because the input can change while it runs
 		var service = new AService<Triplet<ReactionSystem, String, String>>(controller.getBottomFlowPane());
         service.setCallable(() -> {
-            final ReactionSystem outputReactions = algorithm.apply(inputReactions, service.getProgressListener());
+            final ReactionSystem outputReactions = algorithm.apply(input, service.getProgressListener());
 
             if (controller.getComputeImportanceCheckMenuItem().isSelected() && !(algorithm instanceof MuCAFAlgorithm)) {
-                var infoLine1 = Importance.toStringFoodImportance(Importance.computeFoodImportance(inputReactions, outputReactions, algorithm, service.getProgressListener()));
-                var infoLine2 = Importance.toStringReactionImportance(Importance.computeReactionImportance(inputReactions, outputReactions, algorithm, service.getProgressListener()));
+                var infoLine1 = Importance.toStringFoodImportance(Importance.computeFoodImportance(input, outputReactions, algorithm, service.getProgressListener()));
+                var infoLine2 = Importance.toStringReactionImportance(Importance.computeReactionImportance(input, outputReactions, algorithm, service.getProgressListener()));
                 return new Triplet<>(outputReactions, infoLine1, infoLine2);
 
             } else {
@@ -76,7 +76,13 @@ public class RunAlgorithm {
         service.setOnSucceeded(c -> {
             var triplet = service.getValue();
 
-            result.shallowCopy(triplet.getFirst());
+            // the result is kept under its own name, which for Min RAF Generating Element includes the target. Its tab has
+            // the same name, so each tab shows and exports its own result
+            final var output = triplet.getFirst();
+            final var name = (output.getName() != null && !output.getName().isBlank() ? output.getName() : algorithm.getName());
+            final var result = window.getReactionSystem(name);
+            result.shallowCopy(output);
+            result.setName(name);
 
             if (result.size() > 0) {
                 var infoLine1 = triplet.getSecond();
@@ -96,7 +102,7 @@ public class RunAlgorithm {
             } else {
                 window.getLogStream().println("\n\nNo " + result.getName());
                 NotificationManager.showInformation("No " + result.getName());
-                window.getTabManager().clear(algorithm.getName());
+                window.getTabManager().clear(name);
                 Platform.runLater(() -> controller.getLogTab().getTabPane().getSelectionModel().select(controller.getLogTab()));
             }
         });

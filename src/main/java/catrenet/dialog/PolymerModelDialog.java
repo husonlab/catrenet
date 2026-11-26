@@ -23,6 +23,9 @@ import catrenet.algorithm.PolymerModel;
 import catrenet.io.ModelIO;
 import catrenet.model.ReactionSystem;
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
+import java.util.List;
+
 import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
 import javafx.stage.Stage;
@@ -50,7 +53,7 @@ public class PolymerModelDialog {
 		if (parameters != null) {
 			polymerModel.setInputParameters(parameters);
 			AService.run(polymerModel::apply, PolymerModelDialog::open,
-					e -> NotificationManager.showError("Failed: " + e.getMessage()),
+					e -> Messages.error(mainWindow, "Polymer model failed: " + e.getMessage()),
 					mainWindow.getStatusPane());
 		}
 	}
@@ -125,9 +128,34 @@ public class PolymerModelDialog {
 		meanNumberOfCatalyzedField.setTooltip(new Tooltip("The mean number of reactions that any given molecule will catalyse"));
 		gridPane.add(new Label("Replicate number:"), 0, 4);
 		gridPane.add(replicateNumberField, 1, 4);
-		replicateNumberField.setTooltip(new Tooltip("Different numbers will generated different replicates (is used as random number seed)"));
+		replicateNumberField.setTooltip(new Tooltip("Different numbers generate different replicates (this is the seed of the random number generator)"));
+
+		// OK can only be pressed while the settings can be used. What is wrong with them is shown below the fields
+		final var problemLabel = new Label();
+		problemLabel.setWrapText(true);
+		problemLabel.setMaxWidth(420);
+		problemLabel.setStyle("-fx-text-fill: firebrick;");
+		gridPane.add(problemLabel, 0, 5, 2, 1);
 
 		customDialog.getDialogPane().setContent(gridPane);
+
+		final var okButton = customDialog.getDialogPane().lookupButton(confirmButtonType);
+		final Runnable checkParameters = () -> {
+			String problem;
+			try {
+				problem = PolymerModel.checkParameters(Integer.parseInt(alphabetSizeField.getText().trim()), Integer.parseInt(foodMoleculeMaxLengthField.getText().trim()),
+						Integer.parseInt(polymerMaxLengthField.getText().trim()), Double.parseDouble(meanNumberOfCatalyzedField.getText().trim()));
+				Integer.parseInt(replicateNumberField.getText().trim());
+			} catch (NumberFormatException ex) {
+				problem = "Please enter a number in each field";
+			}
+			problemLabel.setText(problem == null ? "" : problem);
+			okButton.setDisable(problem != null);
+		};
+		for (var field : List.of(alphabetSizeField, foodMoleculeMaxLengthField, polymerMaxLengthField, meanNumberOfCatalyzedField, replicateNumberField)) {
+			field.textProperty().addListener((v, o, n) -> checkParameters.run());
+		}
+		checkParameters.run();
 
 		customDialog.setResultConverter(dialogButton -> {
 			if (dialogButton == confirmButtonType) {

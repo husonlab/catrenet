@@ -36,6 +36,7 @@ import jloda.util.CollectionUtils;
 import jloda.util.StringUtils;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -77,7 +78,7 @@ public class ExportList {
         final ReactionSystem inputReactions = window.getInputReactionSystem();
 
 		controller.getReactionsTextArea().textProperty().addListener(c -> {
-			final Set<String> set = new HashSet<>(StringUtils.getLinesFromString(controller.getReactionsTextArea().getText()));
+			final Set<String> set = new HashSet<>(Arrays.asList(controller.getReactionsTextArea().getText().trim().split("\\s+"))); // separated by spaces or line breaks
 			final int total = window.getInputReactionSystem().size();
 			reactionNames.clear();
 			reactionNames.addAll(CollectionUtils.intersection(set, inputReactions.getReactionNames()));
