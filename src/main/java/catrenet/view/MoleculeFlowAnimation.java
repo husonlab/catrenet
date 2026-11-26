@@ -49,15 +49,20 @@ import jloda.util.Triplet;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
  * run simulation on graph
  * <p>
- * Food molecules send out molecules, and a reaction fires when molecules of all its reactants have arrived: at full
- * rate, one molecule of each reactant at a time, once a catalyst has arrived, and otherwise at a low rate, or, in
- * the Max CAF animation, not at all.
+ * Food molecules send out molecules, and a reaction fires when a molecule of each of its reactants has arrived. Once
+ * a catalyst has arrived, it does so at the full rate, that is, every time. Until then it runs at the low rate: it
+ * fires at most once in a given number of ticks of the pump (20, about four seconds), or, in the Max CAF animation,
+ * not at all. Molecules that arrive in between wait, and the reaction fires again as soon as it may.
+ * The low rate limits how often a reaction fires, not how much it uses: if a reaction needed many
+ * molecules of each reactant for one firing, then ever fewer molecules would be passed on along a chain of
+ * uncatalyzed reactions, and a catalyst at the end of such a chain could take more than an hour to arrive.
  * <p>
  * In the Max CAF animation, the reactions that fire are exactly those of the max CAF. In the Max RAF animation, the
  * reactions that reach the full rate are those whose reactants and catalysts can be made from the food set by all
@@ -78,7 +83,8 @@ public class MoleculeFlowAnimation {
     private final BooleanProperty playing = new SimpleBooleanProperty(false);
     private final ObjectProperty<Model> model = new SimpleObjectProperty<>(Model.MaxRAF);
 
-    private final IntegerProperty uncatalyzedOrInhibitedThreshold = new SimpleIntegerProperty(20);
+    // the low rate: a reaction that is not catalyzed, or is inhibited, fires at most once in this many ticks of the pump
+    private final IntegerProperty lowRateInterval = new SimpleIntegerProperty(20);
 
     private final BooleanProperty animateInhibitions = new SimpleBooleanProperty(false);
 
@@ -93,8 +99,13 @@ public class MoleculeFlowAnimation {
     private final EdgeArray<EdgeView> edge2view;
     private final EdgeIntArray edge2totalCount;
     private final EdgeIntArray edge2currentCount;
+    private final Group world;
 
     private int run = 0; // counts the runs of the animation, and the rounds within a run: molecules of an earlier one are ignored
+
+    private final AtomicLong ticks = new AtomicLong(); // the ticks of the pump
+    private final Map<Node, long[]> lastLowRateFiring = new HashMap<>(); // reaction -> tick at which it last fired at the low rate, forward and backward
+    private final Map<Node, boolean[]> lowRateFiringPending = new HashMap<>(); // reaction -> will be looked at again when it may fire, forward and backward
 
     // the rounds of the Max RAF and Max Pseudo RAF animations:
     private final Set<Node> switchedOff = ConcurrentHashMap.newKeySet(); // reactions that have been switched off, also read by the pump
@@ -119,6 +130,7 @@ public class MoleculeFlowAnimation {
         this.graph = graph;
         this.foodNodes = foodNodes;
         this.edge2view = edge2Group;
+        this.world = world;
         edge2totalCount = new EdgeIntArray(graph);
         edge2currentCount = new EdgeIntArray(graph);
 
@@ -133,6 +145,7 @@ public class MoleculeFlowAnimation {
                         while (!isCancelled()) {
                             Thread.sleep(Math.round(nextGaussian(random, 200, 20, true)));
                             count++;
+                            ticks.incrementAndGet();
                             ticksInRound.incrementAndGet();
                             Platform.runLater(MoleculeFlowAnimation.this::checkRound);
                             for (var v : CollectionUtils.randomize(foodNodes, random)) {
@@ -151,7 +164,7 @@ public class MoleculeFlowAnimation {
                             // in a pseudo RAF, need to pump molecules into none-food nodes, as well, to get things going.
                             // Only molecules that some reaction produces arise in this way: a pseudo RAF needs each
                             // reactant and catalyst to be food or a product of one of its reactions
-                            if (getModel() == Model.MaxPseudoRAF && count >= getUncatalyzedOrInhibitedThreshold()) {
+                            if (getModel() == Model.MaxPseudoRAF && count >= getLowRateInterval()) {
                                 count = 0;
 
                                 loop:
@@ -189,12 +202,16 @@ public class MoleculeFlowAnimation {
 				// model should suppress - e.g. a Max CAF run would then behave like a Max RAF.
 				edge2totalCount.clear();
 				edge2currentCount.clear();
+				lastLowRateFiring.clear();
+				lowRateFiringPending.clear();
 				run++;
 				startRounds();
                 service.restart();
 			} else {
                 service.cancel();
                 edge2totalCount.clear();
+				lastLowRateFiring.clear();
+				lowRateFiringPending.clear();
 				// show the reactions that were switched off again
 				switchedOff.clear();
 				activeReactions.clear();
@@ -323,19 +340,27 @@ public class MoleculeFlowAnimation {
                     hasInhibitor = true;
                 }
             }
-            // in a CAF, reaction always requires a catalyst and can never run with inhibition
-            // in other cases, run at lower rate
-            final int reactantThreshold = (hasCatalyst && !hasInhibitor ? 1 : getModel() == Model.MaxCAF ? Integer.MAX_VALUE : getUncatalyzedOrInhibitedThreshold());
+            // a reaction that is catalyzed and not inhibited runs at the full rate: it fires whenever a molecule of each
+            // reactant has arrived. In a CAF, a reaction always requires a catalyst and can never run with inhibition.
+            // In the other cases, it runs at the low rate: it fires at most once in a number of ticks, in each direction
+            final boolean fullRate = (hasCatalyst && !hasInhibitor);
+            final boolean backward = (e.getInfo() == EdgeType.ProductReversible);
+            if (!fullRate && getModel() == Model.MaxCAF)
+                return emptyList;
 
             if (e.getInfo() == EdgeType.Reactant) {
                 for (Edge f : v.inEdges()) {
-                    if (f.getInfo() == EdgeType.Reactant && edge2count.getInt(f) < reactantThreshold)
+                    if (f.getInfo() == EdgeType.Reactant && edge2count.getInt(f) <= 0)
                         return emptyList;
                 }
+                if (!fullRate && mustWaitAtLowRate(e, v, backward))
+                    return emptyList;
                 for (Edge f : v.inEdges()) {
                     if (f.getInfo() == EdgeType.Reactant)
-                        edge2count.decrement(f, reactantThreshold);
+                        edge2count.decrement(f);
                 }
+                if (!fullRate)
+                    setLowRateFiring(v, backward);
                 final ArrayList<Triplet<Edge, Boolean, String>> result = new ArrayList<>();
                 for (Edge f : v.outEdges()) {
                     if (f.getInfo() == EdgeType.Product)
@@ -345,14 +370,18 @@ public class MoleculeFlowAnimation {
             } else if (e.getInfo() == EdgeType.ReactantReversible) {
                 for (Edge f : v.inEdges()) {
                     if (f.getInfo() == EdgeType.ReactantReversible) {
-                        if (edge2count.getInt(f) < reactantThreshold)
+                        if (edge2count.getInt(f) <= 0)
                             return emptyList;
                     }
                 }
+                if (!fullRate && mustWaitAtLowRate(e, v, backward))
+                    return emptyList;
                 for (Edge f : v.inEdges()) {
                     if (f.getInfo() == EdgeType.ReactantReversible)
-                        edge2count.decrement(f, reactantThreshold);
+                        edge2count.decrement(f);
                 }
+                if (!fullRate)
+                    setLowRateFiring(v, backward);
                 final ArrayList<Triplet<Edge, Boolean, String>> result = new ArrayList<>();
                 for (Edge f : v.outEdges()) {
                     if (f.getInfo() == EdgeType.ProductReversible)
@@ -361,13 +390,17 @@ public class MoleculeFlowAnimation {
                 return result;
             } else if (e.getInfo() == EdgeType.ProductReversible) {
                 for (Edge f : v.outEdges()) {
-                    if (f.getInfo() == EdgeType.ProductReversible && edge2count.getInt(f) < reactantThreshold)
+                    if (f.getInfo() == EdgeType.ProductReversible && edge2count.getInt(f) <= 0)
                         return emptyList;
                 }
+                if (!fullRate && mustWaitAtLowRate(e, v, backward))
+                    return emptyList;
                 for (Edge f : v.outEdges()) {
                     if (f.getInfo() == EdgeType.ProductReversible)
-                        edge2count.decrement(f, reactantThreshold);
+                        edge2count.decrement(f);
                 }
+                if (!fullRate)
+                    setLowRateFiring(v, backward);
                 final ArrayList<Triplet<Edge, Boolean, String>> result = new ArrayList<>();
                 for (Edge f : v.inEdges()) {
                     if (f.getInfo() == EdgeType.ReactantReversible)
@@ -405,6 +438,45 @@ public class MoleculeFlowAnimation {
 			}
         }
         return emptyList;
+    }
+
+    /**
+     * must this reaction wait, because it has fired at the low rate in the last few ticks, in the given direction? If
+     * so, it is looked at again as soon as it may fire, so that the molecules that have arrived are not left waiting
+     * until the next one arrives
+     *
+     * @param e an edge along which a reactant of this direction arrives
+     */
+    private boolean mustWaitAtLowRate(Edge e, Node v, boolean backward) {
+        final var direction = (backward ? 1 : 0);
+        final var last = lastLowRateFiring.get(v);
+        final var ticksToWait = (last == null ? 0 : last[direction] + getLowRateInterval() - ticks.get());
+        if (ticksToWait <= 0)
+            return false;
+
+        final var pending = lowRateFiringPending.computeIfAbsent(v, k -> new boolean[2]);
+        if (!pending[direction]) {
+            pending[direction] = true;
+            final var thisRun = run;
+            final var pause = new PauseTransition(Duration.millis(200 * ticksToWait));
+            pause.setOnFinished(z -> {
+                pending[direction] = false;
+                if (playing.get() && thisRun == run && e.getOwner() != null) {
+                    for (var triplet : computeEdgesReadyToFire(e, v, edge2totalCount)) {
+                        animateEdge(triplet.getFirst(), triplet.getSecond(), triplet.getThird(), edge2totalCount, edge2currentCount, edge2view, world);
+                    }
+                }
+            });
+            pause.play();
+        }
+        return true;
+    }
+
+    /**
+     * notes that this reaction has just fired at the low rate, in the given direction
+     */
+    private void setLowRateFiring(Node v, boolean backward) {
+        lastLowRateFiring.computeIfAbsent(v, k -> new long[]{Long.MIN_VALUE / 2, Long.MIN_VALUE / 2})[backward ? 1 : 0] = ticks.get();
     }
 
     /**
@@ -506,7 +578,7 @@ public class MoleculeFlowAnimation {
     /**
      * ends the current round, if all reactions that can reach the full rate in it have been catalyzed: the other
      * reactions are switched off and the animation starts again with the remaining ones. A round lasts at least twice
-     * as many ticks as an uncatalyzed reaction needs molecules, so that it can be seen what is switched off. Once a
+     * as many ticks as lie between two firings at the low rate, so that it can be seen what is switched off. Once a
      * round switches off no reaction, the remaining reactions are the max RAF, or the max pseudo RAF
      */
     private void checkRound() {
@@ -526,7 +598,7 @@ public class MoleculeFlowAnimation {
             }
             return;
         }
-        if (ticksInRound.get() < 2 * getUncatalyzedOrInhibitedThreshold())
+        if (ticksInRound.get() < 2 * getLowRateInterval())
             return;
 
         final var removed = new ArrayList<String>();
@@ -548,6 +620,8 @@ public class MoleculeFlowAnimation {
         run++;
         edge2totalCount.clear();
         edge2currentCount.clear();
+        lastLowRateFiring.clear();
+        lowRateFiringPending.clear();
         for (var e : graph.edges()) {
             final var path = ReactionGraphView.getPath(edge2view.get(e));
             if (path != null)
@@ -652,16 +726,16 @@ public class MoleculeFlowAnimation {
         this.model.set(model);
     }
 
-    public int getUncatalyzedOrInhibitedThreshold() {
-        return uncatalyzedOrInhibitedThreshold.get();
+    public int getLowRateInterval() {
+        return lowRateInterval.get();
     }
 
-    public IntegerProperty uncatalyzedOrInhibitedThresholdProperty() {
-        return uncatalyzedOrInhibitedThreshold;
+    public IntegerProperty lowRateIntervalProperty() {
+        return lowRateInterval;
     }
 
-    public void setUncatalyzedOrInhibitedThreshold(int uncatalyzedOrInhibitedThreshold) {
-        this.uncatalyzedOrInhibitedThreshold.set(uncatalyzedOrInhibitedThreshold);
+    public void setLowRateInterval(int lowRateInterval) {
+        this.lowRateInterval.set(lowRateInterval);
     }
 
     public boolean isMoveLabels() {
