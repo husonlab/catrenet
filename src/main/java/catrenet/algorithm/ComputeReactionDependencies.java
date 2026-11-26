@@ -24,6 +24,7 @@ import catrenet.model.Reaction;
 import catrenet.model.ReactionSystem;
 import catrenet.view.EdgeType;
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
 import jloda.fx.util.AService;
 import jloda.fx.window.NotificationManager;
 import jloda.graph.Graph;
@@ -204,83 +205,20 @@ public class ComputeReactionDependencies implements IDescribed {
 	}
 
 	/**
-	 * computes the graph of strict reaction dependencies. There is an edge from p to r if p is required to produce
-	 * one of the reactants of r
-	 *
-	 * @param progress            progress
-	 * @param inputReactionSystem input reactions
-	 * @return graph containing all reactions and
-	 * @throws CanceledException
-	 */
-	public static Graph applyOld(ProgressListener progress, ReactionSystem inputReactionSystem, Graph graph) throws CanceledException {
-		progress.setTasks("Computing reaction dependencies", "F-generated set");
-		var reactions = Utilities.computeFGenerated(inputReactionSystem.getFoods(), inputReactionSystem.getReactions());
-		var one = MoleculeType.valueOf("!!!");
-		if (graph == null)
-			graph = new Graph();
-		else
-			graph.clear();
-		var nameNodeMap = new HashMap<String, Node>();
-		for (var r : reactions) {
-			nameNodeMap.put(r.getName(), graph.newNode(r));
-		}
-		progress.setSubtask("all pairs");
-		progress.setMaximum(reactions.size());
-		progress.setProgress(0L);
-		for (int i = 0; i < reactions.size(); i++) {
-			var r0 = reactions.get(i);
-			for (int j = 0; j < reactions.size(); j++) {
-				if (j != i) {
-					var s0 = reactions.get(j);
-					var ok = true;
-					doubleLoop:
-					for (var r : r0.allAsForward()) {
-						reactions.set(i, r);
-						try {
-							r.getReactants().add(one);
-							for (var s : s0.allAsForward()) {
-								reactions.set(j, s);
-								try {
-									s.getProducts().add(one);
-									var generatedSize = Utilities.computeFGenerated(inputReactionSystem.getFoods(), reactions).size();
-									if (generatedSize == reactions.size()) {
-										ok = false;
-										break doubleLoop;
-									}
-								} finally {
-									reactions.set(j, s0);
-								}
-							}
-						} finally {
-							reactions.set(i, r0);
-						}
-					}
-
-					if (ok) {
-						var rNode = nameNodeMap.get(r0.getName());
-						var sNode = nameNodeMap.get(s0.getName());
-						graph.newEdge(rNode, sNode, EdgeType.Association);
-					}
-				}
-			}
-			progress.incrementProgress();
-		}
-		progress.reportTaskCompleted();
-		return graph;
-	}
-
-	/**
 	 * run the calculation in a separate thread and then post process the graph
 	 *
 	 * @param mainWindow
 	 */
 	public static void run(MainWindow mainWindow) {
 		var service = new AService<Graph>(mainWindow.getStatusPane());
-		service.setCallable(() -> apply(service.getProgressListener(), mainWindow.getInputReactionSystem(), null));
+		final var input = mainWindow.getInputReactionSystem().shallowCopy(); // the computation works on a copy, because the input can change while it runs
+		service.setCallable(() -> apply(service.getProgressListener(), input, null));
 		service.setOnScheduled(e -> mainWindow.getDocument().setReactionDependencyNetwork(null));
-		service.setOnFailed(e -> NotificationManager.showError(service.getException().getMessage()));
-		service.setOnCancelled(e -> NotificationManager.showWarning("User canceled compute dependencies"));
+		service.setOnFailed(e -> Messages.error(mainWindow, "Compute dependencies failed: " + service.getException().getMessage()));
+		service.setOnCancelled(e -> Messages.note(mainWindow, "User canceled compute dependencies"));
 		service.setOnSucceeded(a -> {
+			if (!mainWindow.getInputReactionSystem().getReactions().equals(input.getReactions()) || !mainWindow.getInputReactionSystem().getFoods().equals(input.getFoods()))
+				return; // the input has changed in the meantime, so this result is out of date
 			var graph = service.getValue();
 			mainWindow.getDocument().setReactionDependencyNetwork(graph);
 			final var textArea = mainWindow.getTabManager().getTextTab("Dependencies", null).getTextArea();

@@ -26,6 +26,7 @@ import javafx.beans.property.IntegerProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import jloda.fx.window.NotificationManager;
+import catrenet.window.Messages;
 import jloda.util.CanceledException;
 import jloda.util.SetUtils;
 import jloda.util.StringUtils;
@@ -84,16 +85,16 @@ public class MinRAFGeneratingElement extends AlgorithmBase {
         empty.setName(resultSystemName);
 
         if (getTargets().isEmpty()) {
-            NotificationManager.showWarning("No targets selected");
+            Messages.warning(null, "Min RAF Generating Element: no targets selected");
             return empty;
         } else if (SetUtils.intersect(input.getFoods(), getTargets())) {
-            NotificationManager.showWarning("A target element is contained in food set");
+            Messages.warning(null, "Min RAF Generating Element: a target element is contained in the food set");
             return empty;
         }
 
         var maxRAF = (new MaxRAFAlgorithm()).apply(input, progress);
         if (maxRAF.size() == 0) {
-            NotificationManager.showWarning("Max RAF is empty");
+            Messages.note(null, "Min RAF Generating Element: the Max RAF is empty");
             return empty;
         }
 
@@ -110,7 +111,7 @@ public class MinRAFGeneratingElement extends AlgorithmBase {
         var iRAF = minIRAFHeuristic.apply(augmented, progress);
         iRAF.setName(resultSystemName);
         if (iRAF.size() == 0) {
-            NotificationManager.showWarning("Irreducible RAF is empty");
+            Messages.note(null, "Min RAF Generating Element: the irreducible RAF is empty");
             return empty;
         }
         var coreRAF = new CoreRAFAlgorithm().apply(augmented, progress);

@@ -46,7 +46,8 @@ public class ComputeNecessarilySpontaneousInRAF implements IDescribed {
         return "determine those reactions that must initially run uncatalyzed and then beome catalyzed later";
     }
 
-    public static void apply(MainWindow window, final ReactionSystem inputReactions, MainWindowController controller, ChangeListener<Boolean> runningListener) {
+    public static void apply(MainWindow window, final ReactionSystem liveInputReactions, MainWindowController controller, ChangeListener<Boolean> runningListener) {
+        final var inputReactions = liveInputReactions.shallowCopy(); // the computation works on a copy, because the input can change while it runs
 
 		final AService<Collection<String>> service = new AService<>(controller.getBottomFlowPane());
 

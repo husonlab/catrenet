@@ -72,6 +72,10 @@ public class PolymerModel implements IDescribed {
 	 * @return reaction system
 	 */
 	public static ReactionSystem apply(int a, int k, int n, double m, int r) {
+		final var problem = checkParameters(a, k, n, m);
+		if (problem != null)
+			throw new IllegalArgumentException(problem);
+
 		var reactionSystem = new ReactionSystem("PolymerModel_a%d_k%d_n%d_m%s_r%d".formatted(a, k, n, StringUtils.removeTrailingZerosAfterDot("%.2f", m), r));
 
 		var foodNames = new ArrayList<String>();
@@ -111,7 +115,7 @@ public class PolymerModel implements IDescribed {
 				var catalysts = reaction.getCatalysts();
 				if (catalysts.isBlank())
 					reaction.setCatalysts(polymer);
-				else
+				else if (!("," + catalysts + ",").contains("," + polymer + ",")) // drawn before: don't list the polymer twice
 					reaction.setCatalysts(catalysts + "," + polymer);
 				replicate--;
 			}
@@ -122,6 +126,43 @@ public class PolymerModel implements IDescribed {
 				reactionSystem.getReactions().add(reaction);
 		}
 		return reactionSystem;
+	}
+
+	/**
+	 * checks the parameters of the polymer model
+	 *
+	 * @param a alphabet size
+	 * @param k food items max length
+	 * @param n polymer max length
+	 * @param m mean number of reactions catalyzed by any molecule
+	 * @return null, if the parameters can be used, otherwise what is wrong with them
+	 */
+	public static String checkParameters(int a, int k, int n, double m) {
+		if (a < 1 || a > 26)
+			return "The alphabet size must be between 1 and 26, the letters a to z are used";
+		if (k < 1)
+			return "The maximum length of food molecules must be at least 1";
+		if (n < 2)
+			return "The maximum length of polymers must be at least 2, a shorter polymer can't be made from two others";
+		if (Double.isNaN(m) || m < 0)
+			return "The mean number of catalyzed reactions must not be negative";
+		final var numberOfReactions = numberOfReactions(a, n);
+		if (numberOfReactions > 20000000)
+			return String.format("These settings give %,.0f reactions, which is too many. Reduce the alphabet size or the maximum length of polymers", numberOfReactions);
+		if (m > numberOfReactions)
+			return String.format("The mean number of catalyzed reactions can't be larger than the number of reactions, which is %,.0f for these settings", numberOfReactions);
+		return null;
+	}
+
+	/**
+	 * the number of reactions of the model before catalysts are assigned: one for each way to split a polymer in two
+	 */
+	private static double numberOfReactions(int a, int n) {
+		var count = 0.0;
+		for (var length = 2; length <= n; length++) {
+			count += Math.pow(a, length) * (length - 1);
+		}
+		return count;
 	}
 
 	private static void createPolymersRec(int r, int k, String prefix, List<String> molecules) {

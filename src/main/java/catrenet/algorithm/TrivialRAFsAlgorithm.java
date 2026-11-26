@@ -24,6 +24,7 @@ import catrenet.model.ReactionSystem;
 import jloda.util.CollectionUtils;
 import jloda.util.progress.ProgressListener;
 
+import java.util.Collections;
 import java.util.stream.Collectors;
 
 /**
@@ -55,9 +56,9 @@ public class TrivialRAFsAlgorithm extends AlgorithmBase {
         result.getReactions().addAll(
                 input.getReactions().parallelStream()
                         .filter(r -> ((r.getDirection() == Reaction.Direction.forward || r.getDirection() == Reaction.Direction.both) &&
-									  r.isCatalyzedAndUninhibitedAndHasAllReactants(input.getFoods(), CollectionUtils.union(input.getFoods(), r.getProducts()), input.getFoods(), Reaction.Direction.forward))
+									  r.isCatalyzedAndUninhibitedAndHasAllReactants(input.getFoods(), CollectionUtils.union(input.getFoods(), r.getProducts()), Collections.emptySet(), Reaction.Direction.forward)) // no molecule inhibits: inhibitions are ignored
 									 || ((r.getDirection() == Reaction.Direction.reverse || r.getDirection() == Reaction.Direction.both) &&
-										 r.isCatalyzedAndUninhibitedAndHasAllReactants(input.getFoods(), CollectionUtils.union(input.getFoods(), r.getReactants()), input.getFoods(), Reaction.Direction.reverse)))
+										 r.isCatalyzedAndUninhibitedAndHasAllReactants(input.getFoods(), CollectionUtils.union(input.getFoods(), r.getReactants()), Collections.emptySet(), Reaction.Direction.reverse)))
                         .collect(Collectors.toList()));
         result.getFoods().setAll(result.computeMentionedFoods(input.getFoods()));
         return result;

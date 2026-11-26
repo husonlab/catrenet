@@ -21,6 +21,7 @@ package catrenet.tools;
 
 import catrenet.action.ImportWimsFormat;
 import catrenet.algorithm.AlgorithmBase;
+import catrenet.algorithm.MaxURAFsAlgorithm;
 import catrenet.algorithm.MinIRAFHeuristic;
 import catrenet.io.ModelIO;
 import catrenet.main.CatReNet;
@@ -63,7 +64,9 @@ public class CommandLineTool {
 	 */
 	private void run(String[] args) throws IOException, UsageException {
 
-		var allAlgorithms = AlgorithmBase.listAllAlgorithms();
+		var allAlgorithms = new ArrayList<>(AlgorithmBase.listAllAlgorithms());
+		final var maxURAFsName = StringUtils.toCamelCase(MaxURAFsAlgorithm.Name); // computes several systems, so it is not one of the above
+		allAlgorithms.add(maxURAFsName);
 
 		final ArgsOptions options = new ArgsOptions(args, this, "Performs Max RAF and other computations");
 		options.setVersion(ProgramProperties.getProgramVersion());
@@ -86,12 +89,28 @@ public class CommandLineTool {
 		options.done();
 
 		FileUtils.checkAllFilesDifferent(inputFile, outputFile);
-		FileUtils.fileExistsAndIsNonEmpty(inputFile);
+		if (!inputFile.equals("stdin"))
+			FileUtils.fileExistsAndIsNonEmpty(inputFile);
 		FileUtils.checkFileWritable(outputFile, true);
 
 		ProgramProperties.load(propertiesFile);
 
 		var inputSystem = parseInput(inputFile);
+
+		if (algorithmName.equalsIgnoreCase(maxURAFsName)) { // all maximal uninhibited RAFs
+			final var outputSystems = new MaxURAFsAlgorithm().apply(inputSystem, new ProgressPercentage("Running", algorithmName));
+
+			if (!outputFile.equalsIgnoreCase("stdout"))
+				System.err.println("Writing file: " + outputFile);
+
+			try (var w = FileUtils.getOutputWriterPossiblyZIPorGZIP(outputFile)) {
+				for (var outputSystem : outputSystems) {
+					ModelIO.write(outputSystem, w, true, reactionNotation, arrowNotation);
+					w.write("\n");
+				}
+			}
+			return;
+		}
 
 		var algorithm = AlgorithmBase.getAlgorithmByName(algorithmName);
 		if (algorithm == null)
@@ -126,14 +145,16 @@ public class CommandLineTool {
 		final ArrayList<String> inputLines;
 		final Pair<ReactionNotation, ArrowNotation> notation;
 
-		if (ImportWimsFormat.isInWimsFormat(fileName)) {
+		if (fileName.equals("stdin")) { // standard input can only be read once
+			inputLines = FileUtils.getLinesFromFile(fileName);
+			if (!inputLines.isEmpty() && inputLines.get(0).startsWith("<meta-data>"))
+				throw new IOException("Wim's format can't be read from standard input, please give the file");
+			notation = ReactionNotation.detectNotation(inputLines);
+		} else if (ImportWimsFormat.isInWimsFormat(fileName)) {
 			inputLines = ImportWimsFormat.importToString(fileName);
 			notation = ReactionNotation.detectNotation(inputLines);
 		} else {
 			inputLines = FileUtils.getLinesFromFile(fileName);
-			final var lines = FileUtils.getFirstLinesFromFile(new File(fileName), 10);
-			if (lines == null)
-				throw new IOException("Can't read file: " + fileName);
 			notation = ReactionNotation.detectNotation(inputLines); // all lines, the file may start with many comment lines
 		}
 
@@ -147,7 +168,7 @@ public class CommandLineTool {
 			final String leadingComments = ModelIO.read(reactionSystem, r, notation.getFirst());
 
 			System.err.println("Read " + reactionSystem.size() + " reactions" + (reactionSystem.getNumberOfTwoWayReactions() > 0 ? " (" + reactionSystem.getNumberOfTwoWayReactions() + " two-way)" : "")
-							   + " and " + reactionSystem.getFoods().size() + " food items from file: " + FileUtils.getFileNameWithoutPath(fileName));
+							   + " and " + reactionSystem.getNumberOfFoodItems() + " food items from file: " + FileUtils.getFileNameWithoutPath(fileName));
 
 			if (!leadingComments.isBlank())
 				System.err.println("Comments:\n" + leadingComments);

@@ -22,6 +22,7 @@ package catrenet.algorithm;
 import catrenet.model.Reaction;
 import catrenet.model.ReactionSystem;
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
 import javafx.beans.value.ChangeListener;
 import jloda.fx.util.AService;
 import jloda.fx.window.NotificationManager;
@@ -48,7 +49,8 @@ public class GreedilyGrowMaxCAF2MaxRAF implements IDescribed {
      * tries to greedily grow a maxCAF to a maxRAF
      *
 	 */
-    public static void apply(MainWindow window, ReactionSystem inputReactionSystem, ChangeListener<Boolean> runningListener) {
+    public static void apply(MainWindow window, ReactionSystem liveInputReactionSystem, ChangeListener<Boolean> runningListener) {
+        final var inputReactionSystem = liveInputReactionSystem.shallowCopy(); // the computation works on a copy, because the input can change while it runs
 
 		final AService<Result> service = new AService<>(window.getController().getBottomFlowPane());
 
@@ -104,7 +106,7 @@ public class GreedilyGrowMaxCAF2MaxRAF implements IDescribed {
 
         service.runningProperty().addListener(runningListener);
 
-        service.setOnFailed(e -> NotificationManager.showError("Greedily grow MaxCAF to MaxRAF: failed: " + service.getException()));
+        service.setOnFailed(e -> Messages.error(window, "Greedily grow MaxCAF to MaxRAF: failed: " + service.getException()));
 
         service.setOnSucceeded(c -> {
             final Result result = service.getValue();

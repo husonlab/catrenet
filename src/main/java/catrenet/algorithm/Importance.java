@@ -89,11 +89,17 @@ public class Importance implements IDescribed {
                 progress.setMaximum(inputSystem.getFoods().size());
                 progress.setMaximum(10000000);
                 progress.setProgress(5000000);
-                final var increment = 5000000 / inputSystem.getReactions().size();
+                final var increment = 5000000 / Math.max(1, (algorithm instanceof MaxRAFAlgorithm || algorithm instanceof MaxCAFAlgorithm || algorithm instanceof MaxPseudoRAFAlgorithm
+                        ? originalResult.getReactions() : inputSystem.getReactions()).size());
 
                 final var sizeToCompareAgainst = originalResult.size() - 1;
 
-                for (var reaction : inputSystem.getReactions()) {
+                // Removing a reaction that is not in the Max RAF, Max CAF or Max Pseudo RAF can't change that set, so only the
+                // reactions of the result need to be tried. This does not hold for the other algorithms, such as Quotient RAF
+                final var candidates = (algorithm instanceof MaxRAFAlgorithm || algorithm instanceof MaxCAFAlgorithm || algorithm instanceof MaxPseudoRAFAlgorithm
+                        ? originalResult.getReactions() : inputSystem.getReactions());
+
+                for (var reaction : new ArrayList<>(candidates)) {
                     final var replicateInput = inputSystem.shallowCopy();
                     replicateInput.setName("Reaction importance");
                     replicateInput.getReactions().remove(reaction);

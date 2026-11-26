@@ -51,17 +51,57 @@ public class Utilities {
      * @return extended food set
      */
     public static Set<MoleculeType> computeClosure(Collection<MoleculeType> molecules, Collection<Reaction> reactions) {
-        final Set<MoleculeType> allMolecules = new TreeSet<>(molecules);
-        int size;
-        do {
-            size = allMolecules.size();
-            allMolecules.addAll(reactions.stream().filter(r -> r.getDirection() == Reaction.Direction.forward || r.getDirection() == Reaction.Direction.both).
-                    filter(r -> allMolecules.containsAll(r.getReactants())).map(Reaction::getProducts).flatMap(Collection::stream).collect(Collectors.toList()));
-            allMolecules.addAll(reactions.stream().filter(r -> r.getDirection() == Reaction.Direction.reverse || r.getDirection() == Reaction.Direction.both).
-                    filter(r -> allMolecules.containsAll(r.getProducts())).map(Reaction::getReactants).flatMap(Collection::stream).collect(Collectors.toList()));
+        // Each reaction gives one rule per direction: once all molecules that it needs are present, the molecules that it
+        // gives are present. Each rule counts the molecules that it is still waiting for, and each molecule knows the
+        // rules that wait for it. So every reaction is looked at once, not once for each round of a repeated scan
+        final var needs = new ArrayList<Set<MoleculeType>>();
+        final var gives = new ArrayList<Set<MoleculeType>>();
+        for (var reaction : reactions) {
+            if (reaction.getDirection() == Reaction.Direction.forward || reaction.getDirection() == Reaction.Direction.both) {
+                needs.add(reaction.getReactants());
+                gives.add(reaction.getProducts());
+            }
+            if (reaction.getDirection() == Reaction.Direction.reverse || reaction.getDirection() == Reaction.Direction.both) {
+                needs.add(reaction.getProducts());
+                gives.add(reaction.getReactants());
+            }
         }
-        while (allMolecules.size() > size);
-        return allMolecules;
+
+        final var present = new HashSet<>(molecules);
+        final var arrived = new ArrayDeque<MoleculeType>(); // molecules that have become present and whose rules have not yet been told
+        final var waiting = new int[needs.size()]; // number of molecules that a rule is still waiting for
+        final var rulesWaitingFor = new HashMap<MoleculeType, List<Integer>>();
+        final var ready = new ArrayDeque<Integer>(); // rules that wait for nothing
+
+        for (var rule = 0; rule < needs.size(); rule++) {
+            for (var molecule : needs.get(rule)) {
+                if (!present.contains(molecule)) {
+                    waiting[rule]++;
+                    rulesWaitingFor.computeIfAbsent(molecule, k -> new ArrayList<>()).add(rule);
+                }
+            }
+            if (waiting[rule] == 0)
+                ready.add(rule);
+        }
+
+        while (!ready.isEmpty() || !arrived.isEmpty()) {
+            while (!ready.isEmpty()) {
+                for (var molecule : gives.get(ready.poll())) {
+                    if (present.add(molecule))
+                        arrived.add(molecule);
+                }
+            }
+            if (!arrived.isEmpty()) {
+                final var rules = rulesWaitingFor.get(arrived.poll());
+                if (rules != null) {
+                    for (var rule : rules) {
+                        if (--waiting[rule] == 0)
+                            ready.add(rule);
+                    }
+                }
+            }
+        }
+        return new TreeSet<>(present);
     }
 
     /**
@@ -70,7 +110,8 @@ public class Utilities {
      * @return filtered reactions
      */
     public static Set<Reaction> filterReactions(Collection<MoleculeType> food, Collection<Reaction> reactions) {
-        return reactions.stream().filter(r -> r.isCatalyzedAndHasAllReactants(food, r.getDirection())).collect(Collectors.toSet());
+        // in the order in which the reactions are given, so that results come out in the same order in every run
+        return reactions.stream().filter(r -> r.isCatalyzedAndHasAllReactants(food, r.getDirection())).collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     /**
@@ -78,41 +119,5 @@ public class Utilities {
      */
     public static Set<MoleculeType> outputs(Reaction reaction) {
         return addAllMentionedProducts(Collections.emptySet(), Collections.singleton(reaction));
-    }
-
-    /**
-     * for a given food set and set of reactions, returns all reactions that are F-generated (ignoring catalysts and inhibitors
-     *
-     * @param foods     the food set
-     * @param reactions the input reactions
-     * @return the F-generated reactions
-     */
-    public static List<Reaction> computeFGenerated(List<MoleculeType> foods, List<Reaction> reactions) {
-        var availableFood = new HashSet<>(foods);
-        var availableReactions = new ArrayList<>(reactions);
-        var closure = new ArrayList<Reaction>();
-        while (true) {
-            var toAdd = availableReactions.stream().filter(r -> r.isHasAllReactants(availableFood, r.getDirection())).collect(Collectors.toList());
-            if (toAdd.size() > 0) {
-                closure.addAll(toAdd);
-                for (var r : toAdd) {
-                    availableFood.addAll(switch (r.getDirection()) {
-                        case forward -> r.getProducts();
-                        case reverse -> r.getReactants();
-                        case both -> {
-                            var result = new ArrayList<MoleculeType>();
-                            if (availableFood.containsAll(r.getReactants()))
-                                result.addAll(r.getProducts());
-                            if (availableFood.containsAll(r.getProducts()))
-                                result.addAll(r.getReactants());
-                            yield result;
-                        }
-                    });
-                }
-                availableReactions.removeAll(toAdd);
-            } else
-                break;
-        }
-        return closure;
     }
 }

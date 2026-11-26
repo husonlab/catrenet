@@ -24,6 +24,7 @@ import catrenet.model.Reaction;
 import catrenet.model.ReactionSystem;
 import catrenet.view.EdgeType;
 import catrenet.window.MainWindow;
+import catrenet.window.Messages;
 import jloda.fx.util.AService;
 import jloda.fx.window.NotificationManager;
 import jloda.graph.Graph;
@@ -129,11 +130,14 @@ public class ComputeMoleculeDependencies implements IDescribed {
 	 */
 	public static void run(MainWindow mainWindow) {
 		var service = new AService<Graph>(mainWindow.getStatusPane());
-		service.setCallable(() -> apply(service.getProgressListener(), mainWindow.getInputReactionSystem(), null));
+		final var input = mainWindow.getInputReactionSystem().shallowCopy(); // the computation works on a copy, because the input can change while it runs
+		service.setCallable(() -> apply(service.getProgressListener(), input, null));
 		service.setOnScheduled(e -> mainWindow.getDocument().setMoleculeDependencyNetwork(null));
-		service.setOnFailed(e -> NotificationManager.showError(service.getException().getMessage()));
-		service.setOnCancelled(e -> NotificationManager.showWarning("User canceled compute molecule dependencies"));
+		service.setOnFailed(e -> Messages.error(mainWindow, "Compute molecule dependencies failed: " + service.getException().getMessage()));
+		service.setOnCancelled(e -> Messages.note(mainWindow, "User canceled compute molecule dependencies"));
 		service.setOnSucceeded(a -> {
+			if (!mainWindow.getInputReactionSystem().getReactions().equals(input.getReactions()) || !mainWindow.getInputReactionSystem().getFoods().equals(input.getFoods()))
+				return; // the input has changed in the meantime, so this result is out of date
 			var graph = service.getValue();
 			mainWindow.getDocument().setMoleculeDependencyNetwork(graph);
 			final var textArea = mainWindow.getTabManager().getTextTab("Molecule dependencies", null).getTextArea();
