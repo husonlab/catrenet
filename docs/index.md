@@ -152,8 +152,13 @@ writes the text of the two tabs as typed. Each line of the food tab is written w
 written after the reactions if that is where the file had it, and otherwise above them, below the comments at the top
 of the file.
 
-The input is checked when a computation is run. A file that contains a mistake is opened all the same, and the mistake
-is reported in the Log tab, so that it can be corrected.
+The input is read whenever a command needs it: before a computation, before the network is drawn, and before any of
+the List commands. A mistake is reported in the Log tab, together with its line, and the line is selected in the input.
+A file that contains a mistake is opened all the same, so that it can be corrected.
+
+When the input changes, everything that was computed from the previous input is removed: the result tabs, the
+dependency networks, and the drawing of the network, which is drawn again if it is showing. The Log tab keeps its
+record of earlier results.
 
 ### Worked examples
 
@@ -195,7 +200,8 @@ r2 : c + d [z] {y} => x + z
 
 ## 5. Running computations
 
-Select an algorithm from the toolbar or menus. Results are written to the **Log** tab, and any computed subsystem can be
+Select an algorithm from the toolbar or menus. Results are written to the **Log** tab, as are errors and warnings,
+for example why a command could not be carried out. Any computed subsystem can be
 exported to a new file (see §8). The main computations are:
 
 - **Max RAF** — the maximal reflexively autocatalytic f‑generated system.
@@ -215,7 +221,8 @@ Additional algorithms and heuristics include:
 - **Quotient RAF** — the maxRAF with the maxCAF reactions removed and the maxCAF products added to the food set.
 - **Min iRAF Heuristic** — a heuristic search for a smallest irreducible RAF (you can set the number of randomized
   runs).
-- **Trivial CAFs / Trivial RAFs** — reactions that can already run using only the food set.
+- **Trivial CAFs / Trivial RAFs** — reactions that can already run using only the food set. Like the Max CAF and
+  the Max RAF, these ignore inhibitions.
 - **Remove Trivial RAFs** — the CRS with all trivial RAFs removed.
 - **MU CAF** — one maximal uninhibited CAF; **Run MU CAF Multiple Times…** repeats this over different reaction
   orderings.
@@ -295,9 +302,27 @@ CatReNet can animate how a self‑sustaining network emerges over time:
 
 - **Animate Max RAF** — uncatalyzed reactions run at a low rate whenever all their reactants are present.
 - **Animate Max CAF** — reactions run only when catalyzed and all reactants are present.
-- **Animate Max Pseudo RAF** — as Max RAF, but unproduced molecules may also arise spontaneously at a low rate.
+- **Animate Max Pseudo RAF** — as Max RAF, but molecules that some reaction produces may also arise spontaneously at a
+  low rate.
 
-Run long enough, the reactions running at full rate (with their food sources) form a subsystem of the animated type.
+Food molecules send out molecules along their edges. A reaction fires when a molecule of each of its reactants has
+arrived. Once a catalyst has arrived, it does so every time: this is the full rate. Until then it runs at the low rate
+and fires at most once in about four seconds.
+
+The animation is available for the full network. It takes the catalysts of a reaction from the catalyst edges that are
+drawn, so it is not available while catalyst edges or the formal food item are suppressed.
+
+Run long enough, the reactions running at full rate (with their food sources) are exactly those of the animated type:
+
+- In the **Max CAF** animation, the reactions that fire are those of the max CAF.
+- The **Max RAF** and **Max Pseudo RAF** animations run in rounds, as the algorithms that compute these sets do. A
+  round ends when every reaction that can reach the full rate has been catalyzed. The reactions that lack a reactant or
+  a catalyst are then switched off and drawn faintly, and the animation starts again with the remaining reactions. This
+  is repeated until a round switches off no reaction: the reactions that remain form the max RAF, or the max pseudo RAF.
+  Each round is reported in the Log tab. Rounds are needed, because a reaction that is never catalyzed would go on at
+  the low rate, and what it makes could keep reactions running that do not belong to the max RAF. The small examples
+  that come with CatReNet usually reach the end within a few minutes.
+
 Options let you animate inhibitions, move molecule labels along edges, use colors to distinguish molecule types, and set
 the number of network‑embedding iterations.
 
@@ -322,7 +347,7 @@ The Settings panel configures:
 - **Display labels** — a lookup table mapping identifiers to readable names (e.g. the KEGG code `C00005` → *reduced
   nicotinamide adenine dinucleotide phosphate*).
 - **Animation** — colors per molecule and whether labels are used.
-- **Other** — maximum reactions allowed for drawing, number of embedding iterations, the length of catalyst edges and
+- **Other** — maximum reactions allowed for drawing, the number of iterations of the force‑directed layout, the length of catalyst edges and
   whether edges at highly connected nodes are lengthened in the force‑directed layout, and text wrapping.
 
 ---
@@ -339,7 +364,7 @@ Common `catrenet-tool` options:
 
 | Option | Long form            | Meaning                                                                |
 |--------|----------------------|------------------------------------------------------------------------|
-| `-c`   | `--compute`          | The computation to perform (e.g. the Max RAF algorithm) — **required** |
+| `-c`   | `--compute`          | The computation to perform, e.g. `maxRaf`, or `maxURafs` for all maximal uRAFs — **required** |
 | `-i`   | `--input`            | Input file (`stdin` accepted) — **required**                           |
 | `-o`   | `--output`           | Output file (defaults to `stdout`)                                     |
 | `-rn`  | `--reactionNotation` | Output reaction notation (full, sparse, tabbed)                        |
