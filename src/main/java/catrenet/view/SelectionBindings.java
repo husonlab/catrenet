@@ -167,7 +167,7 @@ public class SelectionBindings {
             window.getStage().focusedProperty().addListener((c, o, n) -> {
                 if (!n) {
                     previousSelection.clear();
-                    previousSelection.addAll(window.getReactionGraphView().getNodeSelection().getSelectedItems().stream().map(v -> window.getReactionGraphView().getLabel(v).getText())
+                    previousSelection.addAll(window.getReactionGraphView().getNodeSelection().getSelectedItems().stream().map(v -> window.getReactionGraphView().getLabelText(v))
                             .filter(text -> !text.isEmpty() && !text.equals("&")).collect(Collectors.toSet()));
                 }
             });
@@ -176,7 +176,7 @@ public class SelectionBindings {
         controller.getSelectFromPreviousWindowMenuItem().setOnAction(c -> {
             if (!previousSelection.isEmpty()) {
                 for (Node v : view.getReactionGraph().nodes()) {
-                    final String text = view.getLabel(v).getText();
+                    final String text = view.getLabelText(v);
                     if (previousSelection.contains(text))
                         view.getNodeSelection().select(v);
 
@@ -244,8 +244,7 @@ public class SelectionBindings {
         if (view.isUseMultiCopyFoodNodes()) {
             for (Node v : view.getReactionGraph().nodes()) {
                 if (v.getInfo() instanceof MoleculeType) {
-                    final Optional<Boolean> hasSelectedNeighbor = v.adjacentNodeStream(true).map(nodeSelection::isSelected).findAny();
-                    if (hasSelectedNeighbor.isEmpty() || !hasSelectedNeighbor.get())
+                    if (v.adjacentNodeStream(true).noneMatch(nodeSelection::isSelected))
                         nodeSelection.clearSelection(v);
                 }
             }

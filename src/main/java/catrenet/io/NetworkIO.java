@@ -178,7 +178,7 @@ public class NetworkIO {
 		else if (labelNode instanceof Label label)
 			return label.getText();
 		else if (labelNode instanceof RichTextLabel text)
-			return text.getRawText();
+			return text.getUserData() instanceof String plainText ? plainText : text.getRawText(); // node labels carry their plain text
 		else return null;
 	}
 

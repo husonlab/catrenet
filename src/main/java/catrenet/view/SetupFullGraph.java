@@ -56,7 +56,7 @@ public class SetupFullGraph {
             }
 
 			for (var molecule : molecules) {
-                if (molecule2node.get(molecule) == null) { // must be a food molecule mentioned in a conjunction
+                if (molecule2node.get(molecule) == null) {
 					final var v = reactionGraph.newNode(molecule.getName().contains("&") ? new ReactionGraphView.AndNode() : molecule);
                     molecule2node.put(molecule, v);
                     if (reactionSystem.getFoods().contains(molecule))
@@ -64,10 +64,13 @@ public class SetupFullGraph {
                 }
             }
 
-			for (var molecule : reaction.getReactants()) {
+			// a reverse reaction consumes what is written as its products and produces what is written as its reactants
+			final var consumed = (reaction.getDirection() == Reaction.Direction.reverse ? reaction.getProducts() : reaction.getReactants());
+			final var produced = (reaction.getDirection() == Reaction.Direction.reverse ? reaction.getReactants() : reaction.getProducts());
+			for (var molecule : consumed) {
                 addNewEdgeIfNotPresent(reactionGraph, getNode(reactionGraph, reactionSystem, molecule, molecule2node, useMultiCopyFoodNodes), reactionNode, reaction.getDirection() == Reaction.Direction.both ? EdgeType.ReactantReversible : EdgeType.Reactant);
             }
-			for (var molecule : reaction.getProducts()) {
+			for (var molecule : produced) {
                 addNewEdgeIfNotPresent(reactionGraph, reactionNode, getNode(reactionGraph, reactionSystem, molecule, molecule2node, useMultiCopyFoodNodes), reaction.getDirection() == Reaction.Direction.both ? EdgeType.ProductReversible : EdgeType.Product);
             }
             if (!suppressCatalystEdges) {
@@ -90,17 +93,10 @@ public class SetupFullGraph {
                 }
             }
         }
+		// the food nodes are the nodes of food molecules. A molecule that only occurs in a catalyst such as a&x is not food
 		for (var v : reactionGraph.nodes()) {
-            if (v.getInfo() instanceof ReactionGraphView.AndNode) {
-				for (var e : v.inEdges()) {
-                    if (e.getSource().getDegree() == 1)
-                        foodNodes.add(e.getSource());
-                }
-            } else if (v.getInfo() instanceof MoleculeType) {
-                if (reactionSystem.getFoods().contains((MoleculeType) v.getInfo()))
-                    foodNodes.add(v);
-
-            }
+            if (v.getInfo() instanceof MoleculeType moleculeType && reactionSystem.getFoods().contains(moleculeType))
+                foodNodes.add(v);
         }
 
         if (useMultiCopyFoodNodes) {

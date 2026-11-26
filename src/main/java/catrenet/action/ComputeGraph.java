@@ -28,10 +28,23 @@ import catrenet.window.MainWindowController;
  */
 public class ComputeGraph {
     public static void apply(MainWindow window, MainWindowController controller) {
+        stopAnimation(window);
+        window.getReactionGraphView().update();
+    }
+
+    /**
+     * removes the drawing of the network. It is computed again when the network is next shown
+     */
+    public static void clear(MainWindow window) {
+        stopAnimation(window);
+        window.getReactionGraphView().clear();
+    }
+
+    private static void stopAnimation(MainWindow window) {
+        final var controller = window.getController();
         window.getReactionGraphView().getMoleculeFlowAnimation().setPlaying(false);
         controller.getAnimateCAFCheckMenuItem().setSelected(false);
         controller.getAnimateRAFCheckMenuItem().setSelected(false);
         controller.getAnimateMaxRAFCheckMenuItem().setSelected(false);
-        window.getReactionGraphView().update();
     }
 }

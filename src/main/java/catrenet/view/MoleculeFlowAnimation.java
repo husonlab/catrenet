@@ -71,6 +71,8 @@ public class MoleculeFlowAnimation {
     private final ObservableList<Color> colorScheme = FXCollections.observableArrayList(ColorSchemeManager.getInstance().getColorScheme("Retro29"));
 
     private final Document doc;
+
+    private int run = 0; // counts the runs of the animation
     /**
      * setup molecule flow simulation
      *
@@ -93,7 +95,7 @@ public class MoleculeFlowAnimation {
                             count++;
                             for (var v : CollectionUtils.randomize(foodNodes, random)) {
                                 for (var e : IteratorUtils.randomize(v.adjacentEdges(), random)) {
-                                    if (e.getInfo() == EdgeType.Reactant || e.getInfo() == EdgeType.ReactantReversible || e.getInfo() == EdgeType.Catalyst) {
+                                    if (e.getInfo() == EdgeType.Reactant || e.getInfo() == EdgeType.ReactantReversible || e.getInfo() == EdgeType.Catalyst || (isAnimateInhibitions() && e.getInfo() == EdgeType.Inhibitor)) {
                                         Platform.runLater(() -> animateEdge(e, false, ((MoleculeType) e.getSource().getInfo()).getName(), edge2totalCount, edge2currentCount, edge2Group, world));
                                         break;
                                     } else if (e.getInfo() == EdgeType.ProductReversible) {
@@ -110,7 +112,7 @@ public class MoleculeFlowAnimation {
                                 for (var v : IteratorUtils.randomize(graph.nodes(), random)) {
                                     if (!foodNodes.contains(v) && v.getInfo() instanceof MoleculeType) {
                                         for (var e : IteratorUtils.randomize(v.adjacentEdges(), random)) {
-                                            if (e.getInfo() == EdgeType.Reactant || e.getInfo() == EdgeType.ReactantReversible || e.getInfo() == EdgeType.Catalyst) {
+                                            if (e.getInfo() == EdgeType.Reactant || e.getInfo() == EdgeType.ReactantReversible || e.getInfo() == EdgeType.Catalyst || (isAnimateInhibitions() && e.getInfo() == EdgeType.Inhibitor)) {
                                                 Platform.runLater(() -> animateEdge(e, false, ((MoleculeType) e.getSource().getInfo()).getName(), edge2totalCount, edge2currentCount, edge2Group, world));
                                                 break loop;
                                             } else if (e.getInfo() == EdgeType.ProductReversible) {
@@ -139,6 +141,7 @@ public class MoleculeFlowAnimation {
 				// model should suppress - e.g. a Max CAF run would then behave like a Max RAF.
 				edge2totalCount.clear();
 				edge2currentCount.clear();
+				run++;
                 service.restart();
 			} else {
                 service.cancel();
@@ -163,6 +166,8 @@ public class MoleculeFlowAnimation {
             return;
 
         label = doc.getDisplayLabel(label);
+
+        final var thisRun = run;
 
         final Path path = ReactionGraphView.getPath(edge2view.get(edge));
 
@@ -199,14 +204,20 @@ public class MoleculeFlowAnimation {
 
             pathTransition.setOnFinished(e -> {
                 world.getChildren().remove(movingPart);
+                final var current = (playing.get() && thisRun == run); // not a molecule that was under way when the animation was stopped or restarted
                 if (edge.getOwner() != null) {
 					// only accumulate counts while playing: a molecule still in flight when the
-					// animation is stopped must not re-populate edge2totalCount after it was cleared
-					if (playing.get())
+					// animation is stopped must not re-populate edge2totalCount after it was cleared.
+					// A molecule is counted where it is waiting to take part in a reaction, that is, when it arrives at a
+					// reaction or at the node of a catalyst such as a&b. One that arrives at a molecule node is not counted:
+					// on the edges of a two-way reaction, molecules travel in both directions
+					final var arrivedAt = (reverse ? edge.getSource() : edge.getTarget()).getInfo();
+					if (current && (arrivedAt instanceof Reaction || arrivedAt instanceof ReactionGraphView.AndNode))
 						edge2totalCount.increment(edge);
-                    edge2currentCount.decrement(edge);
+                    if (thisRun == run)
+                        edge2currentCount.decrement(edge);
                 }
-                if (edge.getOwner() != null && playing.get()) {
+                if (edge.getOwner() != null && current) {
                     if (movingPart instanceof Shape shape)
                         path.setEffect(SelectionEffect.create(((Color) shape.getFill()).deriveColor(1, 1, 1, 0.2)));
                     else if (movingPart instanceof RichTextLabel richTextLabel)
@@ -291,7 +302,7 @@ public class MoleculeFlowAnimation {
                 return result;
             } else if (e.getInfo() == EdgeType.ProductReversible) {
                 for (Edge f : v.outEdges()) {
-                    if (e.getInfo() == EdgeType.ProductReversible && edge2count.getInt(f) < reactantThreshold)
+                    if (f.getInfo() == EdgeType.ProductReversible && edge2count.getInt(f) < reactantThreshold)
                         return emptyList;
                 }
                 for (Edge f : v.outEdges()) {

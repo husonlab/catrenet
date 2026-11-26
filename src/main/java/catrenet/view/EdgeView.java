@@ -93,7 +93,7 @@ public class EdgeView extends Group {
         // a node has moved: redraw the edge, keeping any rerouting by the user relative to the line between the nodes
         final InvalidationListener nodeListener = v -> {
             final var center = (relativeControl != null ? fromRelative(aX.get(), aY.get(), bX.get(), bY.get(), relativeControl) : null);
-            var lineCenter = updatePath(aX.get(), aY.get(), bX.get(), bY.get(), center, moveToA, lineToB, quadCurveToD, lineToE, edgeType, arrowHead, isSecondOfTwoEdges(e), curved);
+            var lineCenter = updatePath(aX.get(), aY.get(), bX.get(), bY.get(), center, moveToA, lineToB, quadCurveToD, lineToE, edgeType, arrowHead, bend(e), curved);
             moveControlPoint(lineCenter != null ? lineCenter : new Point2D(0.5 * (aX.get() + bX.get()), 0.5 * (aY.get() + bY.get())));
         };
 
@@ -103,13 +103,13 @@ public class EdgeView extends Group {
         bY.addListener(nodeListener);
 
         {
-            var lineCenter = updatePath(aX.get(), aY.get(), bX.get(), bY.get(), null, moveToA, lineToB, quadCurveToD, lineToE, edgeType, arrowHead, isSecondOfTwoEdges(e), curved);
+            var lineCenter = updatePath(aX.get(), aY.get(), bX.get(), bY.get(), null, moveToA, lineToB, quadCurveToD, lineToE, edgeType, arrowHead, bend(e), curved);
             moveControlPoint(lineCenter != null ? lineCenter : new Point2D(0.5 * (aX.get() + bX.get()), 0.5 * (aY.get() + bY.get())));
 
             // the control point has moved: redraw the edge through it and, if the user dragged it, remember the rerouting
             final InvalidationListener controlListener = c -> {
                 final var center = new Point2D(circleShape.getTranslateX(), circleShape.getTranslateY());
-                updatePath(aX.get(), aY.get(), bX.get(), bY.get(), center, moveToA, lineToB, quadCurveToD, lineToE, edgeType, arrowHead, isSecondOfTwoEdges(e), curved);
+                updatePath(aX.get(), aY.get(), bX.get(), bY.get(), center, moveToA, lineToB, quadCurveToD, lineToE, edgeType, arrowHead, bend(e), curved);
                 if (!movingControlPoint)
                     relativeControl = toRelative(aX.get(), aY.get(), bX.get(), bY.get(), center);
             };
@@ -176,7 +176,7 @@ public class EdgeView extends Group {
      *
      * @return center point
      */
-    private static Point2D updatePath(double ax, double ay, double ex, double ey, Point2D center, MoveTo moveToA, LineTo lineToB, QuadCurveTo quadCurveToD, LineTo lineToE, EdgeType edgeType, Shape arrowHead, boolean clockwise, boolean curved) {
+    private static Point2D updatePath(double ax, double ay, double ex, double ey, Point2D center, MoveTo moveToA, LineTo lineToB, QuadCurveTo quadCurveToD, LineTo lineToE, EdgeType edgeType, Shape arrowHead, int bend, boolean curved) {
         var straightSegmentLength = 25.0;
         var liftFactor = 0.2;
 
@@ -205,10 +205,8 @@ public class EdgeView extends Group {
             if (center == null) {
                 if (!curved)
                     center = m; // control point on the line: straight edge
-                else if (!clockwise)
-                    center = m.add(-Math.sin(GeometryUtilsFX.deg2rad(alpha)) * liftFactor * distance, Math.cos(GeometryUtilsFX.deg2rad(alpha)) * liftFactor * distance);
-                else
-                    center = m.subtract(-Math.sin(GeometryUtilsFX.deg2rad(alpha)) * liftFactor * distance, Math.cos(GeometryUtilsFX.deg2rad(alpha)) * liftFactor * distance);
+                else // to the left of the edge, if bend is positive, and to its right, if negative
+                    center = m.add(-Math.sin(GeometryUtilsFX.deg2rad(alpha)) * bend * liftFactor * distance, Math.cos(GeometryUtilsFX.deg2rad(alpha)) * bend * liftFactor * distance);
             }
 
             var beta = GeometryUtilsFX.computeAngle(center.subtract(ax, ay));
@@ -324,6 +322,32 @@ public class EdgeView extends Group {
      *
      * @return true, if second of two edges
      */
+    /**
+     * determines to which side, and how far, an edge bends away from the straight line between its nodes, so that
+     * all edges between the same two nodes are drawn apart. Seen in the direction of the edge, a positive value
+     * bends it to the left and a negative one to the right. With one or two edges between the two nodes, the result
+     * is 1 or -1. A third and fourth edge are bent twice as far, and so on
+     *
+     * @return the bend
+     */
+    public static int bend(Edge edge) {
+        var before = 0; // other edges between the same two nodes that come before this one
+        var others = 0;
+        for (Edge f : edge.getSource().adjacentEdges()) {
+            if (f != edge && f.getOpposite(edge.getSource()) == edge.getTarget()) {
+                others++;
+                if (f.getId() < edge.getId())
+                    before++;
+            }
+        }
+        if (others <= 1)
+            return isSecondOfTwoEdges(edge) ? -1 : 1;
+        // sides and distances are assigned in the order of the edges: 1, -1, 2, -2, ... These are seen from the node with
+        // the smaller id, so that edges that run in opposite directions do not end up on the same side
+        final var value = (before % 2 == 0 ? 1 : -1) * (before / 2 + 1);
+        return edge.getSource().getId() < edge.getTarget().getId() ? value : -value;
+    }
+
     public static boolean isSecondOfTwoEdges(Edge edge) {
         for (Edge f : edge.getSource().adjacentEdges()) {
             if (f.getTarget() == edge.getTarget() && edge.getId() > f.getId())

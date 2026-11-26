@@ -25,6 +25,7 @@ import catrenet.model.Reaction;
 import catrenet.model.ReactionSystem;
 import catrenet.window.Document;
 import catrenet.window.MainWindowController;
+import catrenet.window.Messages;
 import javafx.beans.property.*;
 import javafx.collections.ListChangeListener;
 import javafx.geometry.Rectangle2D;
@@ -41,14 +42,10 @@ import jloda.fx.util.*;
 import jloda.fx.window.NotificationManager;
 import jloda.graph.*;
 import jloda.graph.algorithms.ConnectedComponents;
-import jloda.graph.algorithms.FruchtermanReingoldLayout;
-import jloda.graph.fmm.FastMultiLayerMethodLayout;
 import jloda.graph.fmm.FastMultiLayerMethodOptions;
-import jloda.graph.fmm.MultiComponents;
 import jloda.util.APoint2D;
 import jloda.util.CollectionUtils;
 import jloda.util.IteratorUtils;
-import jloda.util.ProgramExecutorService;
 
 import java.io.PrintStream;
 import java.util.*;
@@ -87,7 +84,7 @@ public class ReactionGraphView {
 	private final BooleanProperty suppressCatalystEdges = new SimpleBooleanProperty(this, "suppressCatalystEdges", false);
 	private final BooleanProperty useMultiCopyFoodNodes = new SimpleBooleanProperty(this, "useMultiCopyFoodNodes", false);
 
-	private final IntegerProperty embeddingIterations = new SimpleIntegerProperty(this, "embeddingIterations", 1000);
+	private final IntegerProperty embeddingIterations = new SimpleIntegerProperty(this, "embeddingIterations", new FastMultiLayerMethodOptions().getFixedIterations());
 
 	private final DoubleProperty catalystEdgeLengthFactor = new SimpleDoubleProperty(this, "catalystEdgeLengthFactor", 2.0);
 	private final BooleanProperty scaleEdgeLengthsByDegree = new SimpleBooleanProperty(this, "scaleEdgeLengthsByDegree", true);
@@ -112,6 +109,11 @@ public class ReactionGraphView {
 	private final MoleculeFlowAnimation moleculeFlowAnimation;
 
 	private final PrintStream logStream;
+
+	private Runnable beforeUpdate;
+
+	private AService<NodeArray<APoint2D<?>>> layoutService; // computes the layout of the network that is being set up
+	private int layoutGeneration = 0; // tells an outdated layout computation from the current one
 
 	/**
 	 * construct a graph view for the given system
@@ -189,6 +191,10 @@ public class ReactionGraphView {
 
 		graphType.addListener(c -> update());
 		catalystEdgeLengthFactor.addListener(c -> update());
+		embeddingIterations.addListener(c -> {
+			if (!isEmpty())
+				update();
+		});
 		scaleEdgeLengthsByDegree.addListener(c -> update());
 		suppressFormalFood.addListener(c -> update());
 		suppressCatalystEdges.addListener(c -> update());
@@ -196,10 +202,21 @@ public class ReactionGraphView {
 	}
 
 	/**
+	 * sets what to run before the network is computed, such as bringing the reaction system up to date
+	 */
+	public void setBeforeUpdate(Runnable beforeUpdate) {
+		this.beforeUpdate = beforeUpdate;
+	}
+
+	/**
 	 * apply the visualization
 	 */
 	public void update() {
-		clear();
+		if (beforeUpdate != null)
+			beforeUpdate.run();
+
+		clear(); // also cancels a layout computation that is still running
+		final var generation = layoutGeneration;
 
 		//System.err.println("Updating network");
 		final Map<MoleculeType, Node> molecule2node = new HashMap<>();
@@ -222,12 +239,10 @@ public class ReactionGraphView {
 				case fullNetwork -> {
 					reactionGraph.clear();
 					SetupFullGraph.apply(reactionGraph, reactionSystem, foodNodes, molecule2node, isSuppressCatalystEdges(), isUseMultiCopyFoodNodes());
-					if (isSuppressFormalFood()) {
-						for (var v : reactionGraph.nodes()) {
-							if (v.getInfo() instanceof MoleculeType moleculeType && moleculeType.equals(FORMAL_FOOD)) {
-								reactionGraph.deleteNode(v);
-								break;
-							}
+					if (isSuppressFormalFood()) { // all of its nodes: there are several, if multi-copy food nodes are used
+						for (var v : reactionGraph.nodeStream().filter(v -> v.getInfo() instanceof MoleculeType moleculeType && moleculeType.equals(FORMAL_FOOD)).toList()) {
+							foodNodes.remove(v);
+							reactionGraph.deleteNode(v);
 						}
 					}
 				}
@@ -249,6 +264,7 @@ public class ReactionGraphView {
 			logStream.printf("Reaction network has %d connected components%n", numberOfConnectedComponts);
 
 		final var service = new AService<NodeArray<APoint2D<?>>>(controller.getBottomFlowPane());
+		layoutService = service;
 
 		final var result = new NodeArray<APoint2D<?>>(reactionGraph);
 
@@ -280,76 +296,50 @@ public class ReactionGraphView {
 			service.setCallable(() -> {
 				var levels = new NodeArray<Integer>(reactionGraph);
 				LayeredLayout.apply(reactionGraph, reactionSystem, nodeWidth, 80, 100, 6000, levels, (v, p) -> result.put(v, new APoint2D<>(p.getX(), p.getY(), v)));
-				nodeLevels = levels;
-				return result;
-			});
-		else if (true)
-			service.setCallable(() -> {
-				var maxWidth = Math.max(600, controller.getNetworkScrollPane().getViewportBounds().getWidth() - 100);
-				if (true)
-					MultiComponents.apply(null, 0.9 * maxWidth, maxWidth, 80, 80, reactionGraph, edgeLength, (v, p) -> result.put(v, new APoint2D<>(p.getX(), p.getY(), v)));
-				else {
-					final var layout = new FruchtermanReingoldLayout(reactionGraph);
-					layout.apply(getEmbeddingIterations(), result, service.getProgressListener(), ProgramExecutorService.getNumberOfCoresToUse());
-				}
+				if (generation == layoutGeneration)
+					nodeLevels = levels;
 				return result;
 			});
 		else
 			service.setCallable(() -> {
-				var options = new FastMultiLayerMethodOptions();
-				options.setRepForcesStrength(50);
-
-				if (reactionGraph.isSimple())
-					FastMultiLayerMethodLayout.apply(options, reactionGraph, e -> 1d, null, (v, p) -> result.put(v, new APoint2D<>(p.getX(), p.getY(), v)));
-				else {
-					var simpleGraph = new Graph();
-					try (var src2tar = reactionGraph.extract(new HashSet<>(reactionGraph.getNodesAsList()), subsetSimpleEdges(reactionGraph), simpleGraph);
-						 var tar2src = new NodeArray<Node>(simpleGraph)) {
-						for (var v : src2tar.keys()) {
-							tar2src.put(src2tar.get(v), v);
-						}
-						FastMultiLayerMethodLayout.apply(options, simpleGraph, e -> 1d, null, (v, p) -> result.put(tar2src.get(v), new APoint2D<>(p.getX(), p.getY(), tar2src.get(v))));
-					}
-				}
+				final var minLineWidth = Math.max(600, controller.getNetworkScrollPane().getViewportBounds().getWidth() - 100);
+				final var options = new FastMultiLayerMethodOptions();
+				options.setFixedIterations(getEmbeddingIterations());
+				// each connected component is laid out at the same scale, whether the network is connected or not
+				ComponentsLayout.apply(options, reactionGraph, edgeLength, minLineWidth, 80, 80, (v, p) -> result.put(v, new APoint2D<>(p.getX(), p.getY(), v)));
 				return result;
 			});
 
-
 		service.setOnRunning(e -> service.getProgressListener().setTasks("Network layout", ""));
-		service.setOnFailed(e -> NotificationManager.showError("Network layout failed: " + service.getException().getMessage()));
+		// a layout computation that has been replaced by a later one reads a network that no longer exists: whatever it
+		// reports is ignored
+		service.setOnFailed(e -> {
+			if (generation == layoutGeneration)
+				Messages.error(controller, logStream, "Network layout failed: " + service.getException().getMessage());
+		});
 		service.setOnCancelled(e -> {
-					NotificationManager.showWarning("Network layout CANCELED");
-					if (!result.isEmpty()) // use what ever has been produced
-						world.getChildren().setAll(setupGraphView(reactionSystem, reactionGraph, node2view, edge2view, service.getValue()));
-				}
-		);
+			if (generation == layoutGeneration) {
+				NotificationManager.showWarning("Network layout CANCELED");
+				if (!result.isEmpty()) // use what ever has been produced
+					world.getChildren().setAll(setupGraphView(reactionSystem, reactionGraph, node2view, edge2view, service.getValue()));
+			}
+		});
 		service.setOnSucceeded((e) -> {
-			world.getChildren().setAll(setupGraphView(reactionSystem, reactionGraph, node2view, edge2view, service.getValue()));
-			empty.set(reactionGraph.getNumberOfNodes() == 0);
-			ImproveLabelLayout.apply(this);
+			if (generation == layoutGeneration) {
+				world.getChildren().setAll(setupGraphView(reactionSystem, reactionGraph, node2view, edge2view, service.getValue()));
+				empty.set(reactionGraph.getNumberOfNodes() == 0);
+				ImproveLabelLayout.apply(this);
+			}
 		});
 		service.start();
 	}
 
-	private Collection<Edge> subsetSimpleEdges(Graph reactionGraph) {
-		var list = new ArrayList<Edge>();
-		for (var e : reactionGraph.edges()) {
-			if (e.getSource() != e.getTarget()) {
-				var keep = true;
-				for (var f : list) {
-					if (CollectionUtils.equalsAsSets(e.nodes(), f.nodes())) {
-						keep = false;
-						break;
-					}
-				}
-				if (keep)
-					list.add(e);
-			}
-		}
-		return list;
-	}
-
 	public void clear() {
+		layoutGeneration++;
+		if (layoutService != null) {
+			layoutService.cancel();
+			layoutService = null;
+		}
 		moleculeFlowAnimation.setPlaying(false);
 		empty.set(true);
 		foodNodes.clear();
@@ -514,9 +504,9 @@ public class ReactionGraphView {
 						nodeSelection.selectItems(IteratorUtils.asList(v.adjacentNodes()));
 						edgeSelection.selectItems(IteratorUtils.asList(v.adjacentEdges()));
 					}
-				} else if (c.getClickCount() == 3) {
+				} else if (c.getClickCount() == 3 && (v != null || e != null)) {
 					final var nodes = new NodeSet(reactionGraph);
-					ConnectedComponents.collect(v, nodes);
+					ConnectedComponents.collect(v != null ? v : e.getSource(), nodes); // v is null, if an edge was clicked
 					nodeSelection.selectItems(nodes);
 					final var edges = new EdgeSet(reactionGraph);
 					for (var p : nodes) {
@@ -632,6 +622,23 @@ public class ReactionGraphView {
 		return node2view.get(v).getLabel();
 	}
 
+	/**
+	 * gets the text of the label of a node as plain text. The text of the label itself also contains its font and size
+	 */
+	public String getLabelText(Node v) {
+		final var nodeView = node2view.get(v);
+		return nodeView != null ? nodeView.getLabelText() : "";
+	}
+
+	/**
+	 * sets the text of the label of a node
+	 */
+	public void setLabelText(Node v, String text) {
+		final var nodeView = node2view.get(v);
+		if (nodeView != null)
+			nodeView.setLabelText(text);
+	}
+
 	public String getNodeLabelStyle() {
 		return nodeLabelStyle.get();
 	}
@@ -705,7 +712,7 @@ public class ReactionGraphView {
 	}
 
 	public Collection<String> getSelectedLabels() {
-		return getNodeSelection().getSelectedItems().stream().map(v -> getLabel(v).getRawText()).filter(s -> !s.isEmpty()).collect(Collectors.toList());
+		return getNodeSelection().getSelectedItems().stream().map(this::getLabelText).filter(s -> !s.isEmpty()).collect(Collectors.toList());
 	}
 
 	public int getEmbeddingIterations() {

@@ -38,16 +38,15 @@ public class ShowHideNodeLabels {
 
 		for (var v : nodes) {
 			var label = reactionGraphView.getLabel(v);
-            if (!label.isVisible()) {
+            if (!label.isVisible() && !(v.getInfo() instanceof ReactionGraphView.AndNode)) {
                 show = true;
                 break;
             }
         }
 
 		for (var v : nodes) {
-			var label = reactionGraphView.getLabel(v);
-            if (!label.getText().equals("&"))
-                label.setVisible(show);
+			if (!(v.getInfo() instanceof ReactionGraphView.AndNode)) // the & of a catalyst such as a&b is always shown
+				reactionGraphView.getLabel(v).setVisible(show);
         }
     }
 }

@@ -20,6 +20,7 @@
 
 package catrenet.view;
 
+import catrenet.model.MoleculeType;
 import catrenet.model.Reaction;
 import catrenet.model.ReactionSystem;
 import jloda.graph.Edge;
@@ -30,6 +31,7 @@ import jloda.util.SetUtils;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Set;
 
 import static catrenet.algorithm.Utilities.computeClosure;
 
@@ -52,12 +54,17 @@ public class SetupPrecedenceReactionNetwork {
 		var food = reactionSystem.getFoods();
 
 		for (var r1 : allReactions) {
+			Set<MoleculeType> closure = null; // what can be made without r1, computed once per reaction, when first needed
 			for (var r2 : allReactions) {
+				if (r2 == r1)
+					continue; // a reaction does not precede itself, and the graph has no self edges
 				var intersection = IteratorUtils.asList(SetUtils.intersection(r1.getProducts(), r2.getReactants()));
 				if (!intersection.isEmpty()) {
-					var reactions = new HashSet<>(allReactions);
-					reactions.remove(r1);
-					var closure = computeClosure(food, reactions);
+					if (closure == null) {
+						var reactions = new HashSet<>(allReactions);
+						reactions.remove(r1);
+						closure = computeClosure(food, reactions);
+					}
 					for (var x : intersection) {
 						if (!closure.contains(x)) {
 							var v = reactionNodeMap.get(r1);

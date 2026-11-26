@@ -48,7 +48,7 @@ public class SetupFind {
 		findToolBar.getController().getAnchorPane().getStylesheets().add(MaterialIcons.getStyleSheet());
 
         var gv = window.getReactionGraphView();
-        var graphSearcher = new GraphSearcher(gv.getReactionGraph(), gv.getNodeSelection(), (v) -> gv.getLabel(v).getText(), (v, t) -> gv.getLabel(v).setText(t));
+        var graphSearcher = new GraphSearcher(gv.getReactionGraph(), gv.getNodeSelection(), gv::getLabelText, gv::setLabelText); // the plain text, not the label's own text, which contains its font and size
         graphSearcher.foundProperty().addListener((c, o, n) -> {
             if (n != null && gv.getLabel(n) != null) {
                 controller.getNetworkScrollPane().ensureVisible(gv.getLabel(n));
@@ -65,7 +65,7 @@ public class SetupFind {
 			controller.getFindButton().setSelected(true);
 		});
 		controller.getFindAgainMenuItem().setOnAction(e -> findToolBar.findAgain());
-		controller.getFindAgainMenuItem().disableProperty().bind(findToolBar.canFindAgainProperty());
+		controller.getFindAgainMenuItem().disableProperty().bind(findToolBar.canFindAgainProperty().not());
 
 		controller.getOutputTabPane().getSelectionModel().selectedItemProperty().addListener((v, o, n) -> {
 			if (n == null)

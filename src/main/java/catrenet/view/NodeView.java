@@ -41,6 +41,7 @@ public class NodeView {
     private final Node v;
     private final Shape shape;
     private final RichTextLabel text;
+    private String labelText = ""; // the text of the label, without the font and size that the label adds to it
 
     private final NodeStyle reactionNodeStyle = NodeStyle.valueOf(ProgramProperties.get("reactionNodeStyle", NodeStyle.Square.name()));
     private final NodeStyle moleculeNodeStyle = NodeStyle.valueOf(ProgramProperties.get("moleculeNodeStyle", NodeStyle.Circle.name()));
@@ -73,7 +74,7 @@ public class NodeView {
 
         if (v.getInfo() instanceof Reaction) {
             shape = createShape(getReactionNodeShape(), getReactionNodeSize(), getReactionNodeFillColor());
-            text = new RichTextLabel(doc.getDisplayLabel(((Reaction) v.getInfo()).getName()));
+            text = new RichTextLabel(toRichText(labelText = doc.getDisplayLabel(((Reaction) v.getInfo()).getName())));
             text.setLayoutX(getReactionNodeSize() + 2);
             text.setLayoutY(-ReactionGraphView.getFont().getSize() / 2);
             graphView.setupMouseInteraction(text, text, v, null);
@@ -83,7 +84,7 @@ public class NodeView {
                 shape = createShape(getFoodNodeShape(), getFoodNodeSize(), getFoodNodeFillColor());
             else
                 shape = createShape(getMoleculeNodeShape(), getMoleculeNodeSize(), getMoleculeNodeFillColor());
-            text = new RichTextLabel(doc.getDisplayLabel(((MoleculeType) v.getInfo()).getName()));
+            text = new RichTextLabel(toRichText(labelText = doc.getDisplayLabel(((MoleculeType) v.getInfo()).getName())));
             text.setLayoutX(getFoodNodeSize() + 2);
             text.setLayoutY(-ReactionGraphView.getFont().getSize() / 2);
             graphView.setupMouseInteraction(text, text, v, null);
@@ -92,6 +93,7 @@ public class NodeView {
             shape = createShape(getAndNodeShape(), getAndNodeSize(), getAndNodeFillColor());
             shape.setStrokeWidth(1);
 
+            labelText = "&";
             text = new RichTextLabel("&");
             text.setFontFamily("Courier New");
             text.setFontSize(8);
@@ -105,7 +107,7 @@ public class NodeView {
             shape.setFill(Color.RED);
             shape.setStrokeWidth(2);
 
-            text = new RichTextLabel(doc.getDisplayLabel(((Reaction) v.getInfo()).getName()));
+            text = new RichTextLabel(toRichText(labelText = doc.getDisplayLabel(((Reaction) v.getInfo()).getName())));
             text.setLayoutX(10);
             graphView.setupMouseInteraction(text, text, v, null);
             // text.setBackground(labelBackground);
@@ -121,6 +123,31 @@ public class NodeView {
         text.getStyleClass().add("above-label");
         text.translateXProperty().bind(shape.translateXProperty());
         text.translateYProperty().bind(shape.translateYProperty());
+        text.setUserData(labelText);
+    }
+
+    /**
+     * gets the text of the label as plain text. The text of the label itself also contains its font and size
+     */
+    public String getLabelText() {
+        return labelText;
+    }
+
+    /**
+     * sets the text of the label
+     */
+    public void setLabelText(String labelText) {
+        this.labelText = labelText;
+        text.setText(toRichText(labelText));
+        text.setUserData(labelText);
+    }
+
+    /**
+     * prepares plain text for a rich text label, which takes an apostrophe to be a quotation mark: r'1 would be shown
+     * as r"1. Text that contains markup is left as it is
+     */
+    public static String toRichText(String plainText) {
+        return plainText.contains("<") ? plainText : plainText.replace("'", "&#39;");
     }
 
     public Node getV() {
