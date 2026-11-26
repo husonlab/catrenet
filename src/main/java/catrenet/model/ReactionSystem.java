@@ -135,6 +135,13 @@ public class ReactionSystem {
         return foodSize.get();
     }
 
+    /**
+     * gets the number of food items, not counting the formal food item that stands for 'no catalyst needed'
+     */
+    public int getNumberOfFoodItems() {
+        return (int) foods.stream().filter(f -> !f.getName().equals("$")).count();
+    }
+
     public IntegerProperty foodSizeProperty() {
         return foodSize;
     }
@@ -165,7 +172,7 @@ public class ReactionSystem {
         else if (getNumberOfOneWayReactions() > 0 && getNumberOfTwoWayReactions() > 0)
             buf.append(" reactions (").append(getNumberOfTwoWayReactions()).append(" two-way and ").append(getNumberOfOneWayReactions()).append(" one-way)");
         else buf.append(" reactions");
-        buf.append(" on ").append(getFoods().size()).append(" food items");
+        buf.append(" on ").append(getNumberOfFoodItems()).append(" food items");
         return buf.toString();
 
     }

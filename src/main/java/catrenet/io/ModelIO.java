@@ -25,6 +25,7 @@ import catrenet.model.ReactionSystem;
 import catrenet.settings.ArrowNotation;
 import catrenet.settings.ReactionNotation;
 import jloda.util.Basic;
+import jloda.util.IOExceptionWithLineNumber;
 import jloda.util.StringUtils;
 
 import java.io.*;
@@ -52,6 +53,33 @@ public class ModelIO {
 	 * @param foodLast  in the file, the food lines come after the reactions
 	 */
 	public record InputText(String food, String reactions, boolean foodLast) {
+	}
+
+	/**
+	 * a problem in the text of one of the two input areas
+	 */
+	public static class InputException extends IOException {
+		private final boolean inFood;
+		private final int line;
+
+		/**
+		 * @param message the problem
+		 * @param inFood  the problem is in the food input area, otherwise it is in the reactions input area
+		 * @param line    the line in that input area, starting at 1, or 0, if unknown
+		 */
+		public InputException(String message, boolean inFood, int line) {
+			super((inFood ? "Food" : "Reactions") + (line > 0 ? ", line " + line : "") + ": " + message);
+			this.inFood = inFood;
+			this.line = line;
+		}
+
+		public boolean isInFood() {
+			return inFood;
+		}
+
+		public int getLine() {
+			return line;
+		}
 	}
 
 	/**
@@ -83,7 +111,7 @@ public class ModelIO {
 
 		var comments = new StringBuilder();
 		var foodItems = new ArrayList<String>();
-		var reactionLines = new ArrayList<String>();
+		var reactionLines = new ArrayList<LineRec>();
 
 		for (var classified : classify(lines)) {
 			switch (classified.type()) {
@@ -93,7 +121,7 @@ public class ModelIO {
 					comments.append(classified.rec().raw());
 				}
 				case FOODSET -> foodItems.addAll(splitFoodItems(classified.foodItems()));
-				case REACTION -> reactionLines.add(classified.rec().raw());
+				case REACTION -> reactionLines.add(classified.rec());
 				default -> {
 				}
 			}
@@ -112,34 +140,36 @@ public class ModelIO {
 
 			// collect the explicitly given names first, so that auto-generated names can't collide with them:
 			final var explicitNames = new HashSet<String>();
-			for (var reactionLine : reactionLines) {
-				if (!reactionLine.isBlank()) {
-					var name = explicitReactionName(reactionLine, tabbedFormat);
-					if (name != null && !name.isEmpty())
-						explicitNames.add(name);
-				}
+			for (var rec : reactionLines) {
+				var name = explicitReactionName(rec.raw(), tabbedFormat);
+				if (name != null && !name.isEmpty())
+					explicitNames.add(name);
 			}
 
 			final var reactions = new ArrayList<Reaction>(reactionLines.size());
 			var usesFormalFood = false;
 			var autoNameCount = 0;
-			for (var reactionLine : reactionLines) {
-				if (!reactionLine.isBlank()) {
-					if (isUnnamedReactionLine(reactionLine, tabbedFormat)) { // auto-name any reaction that the user didn't name
-						String autoName;
-						do {
-							autoName = "r" + (++autoNameCount);
-						} while (explicitNames.contains(autoName));
-						reactionLine = autoName + ": " + reactionLine.trim();
-					}
-					var reaction = Reaction.parse(reactionLine, auxReactions, tabbedFormat);
-					if (reactionNames.contains(reaction.getName()))
-						throw new IOException("Multiple reactions have the same name: " + reaction.getName());
-					reactions.add(reaction);
-					reactionNames.add(reaction.getName());
-					if (!usesFormalFood && reaction.getCatalystElements().contains(FORMAL_FOOD))
-						usesFormalFood = true;
+			for (var rec : reactionLines) {
+				var reactionLine = rec.raw();
+				if (isUnnamedReactionLine(reactionLine, tabbedFormat)) { // auto-name any reaction that the user didn't name
+					String autoName;
+					do {
+						autoName = "r" + (++autoNameCount);
+					} while (explicitNames.contains(autoName));
+					reactionLine = autoName + ": " + reactionLine.trim();
 				}
+				final Reaction reaction;
+				try {
+					reaction = Reaction.parse(reactionLine, auxReactions, tabbedFormat);
+				} catch (IOException ex) {
+					throw new IOExceptionWithLineNumber(rec.lineNo(), ex); // so that the line can be shown to the user
+				}
+				if (reactionNames.contains(reaction.getName()))
+					throw new IOExceptionWithLineNumber("Multiple reactions have the same name: " + reaction.getName(), rec.lineNo());
+				reactions.add(reaction);
+				reactionNames.add(reaction.getName());
+				if (!usesFormalFood && reaction.getCatalystElements().contains(FORMAL_FOOD))
+					usesFormalFood = true;
 			}
 			// all at once, a system with thousands of reactions is slow to build one reaction at a time
 			if (usesFormalFood && !reactionSystem.getFoods().contains(FORMAL_FOOD))
@@ -156,6 +186,7 @@ public class ModelIO {
 	 * @param reactionsText   the content of the reactions input area
 	 * @param defaultNotation the notation to assume, if the reactions text does not show which notation it uses
 	 * @return the reaction system
+	 * @throws InputException if the text can't be parsed. It says in which input area and on which line the problem is
 	 */
 	public static ReactionSystem parse(String foodText, String reactionsText, ReactionNotation defaultNotation) throws IOException {
 		final var reactionSystem = new ReactionSystem();
@@ -163,7 +194,13 @@ public class ModelIO {
 
 		// the text is kept as typed, so its notation need not be the one that is used for output:
 		final var notation = ReactionNotation.detectNotation(Arrays.asList(reactionsText.split("\\R")));
-		read(reactionSystem, new StringReader("Reactions:\n" + reactionsText), notation != null ? notation.getFirst() : defaultNotation);
+		try {
+			read(reactionSystem, new StringReader("Reactions:\n" + reactionsText), notation != null ? notation.getFirst() : defaultNotation);
+		} catch (IOExceptionWithLineNumber ex) { // the line number counts the line that was put in front of the text
+			throw new InputException(ex.getMessage().replaceFirst("^Line \\d+: ", ""), false, (int) ex.getLineNumber() - 1);
+		} catch (IOException ex) {
+			throw new InputException(ex.getMessage(), false, 0);
+		}
 		return reactionSystem;
 	}
 
@@ -286,11 +323,13 @@ public class ModelIO {
 	 */
 	public static List<String> parseFoodText(String foodText) throws IOException {
 		var result = new LinkedHashSet<String>();
+		var lineNumber = 0;
 		for (var line : foodText.split("\\R")) {
+			lineNumber++;
 			var rec = new LineRec(0, line);
 			if (rec.isContent()) {
 				if (rec.containsArrow())
-					throw new IOException("Food input contains a reaction: " + rec.trimmed());
+					throw new InputException("This is a reaction, not a list of food items: " + rec.trimmed(), true, lineNumber);
 				result.addAll(splitFoodItems(foodItemsOfLine(line)));
 			}
 		}
@@ -631,9 +670,9 @@ public class ModelIO {
 					arrow, productString, (catalystFree ? "" : reaction.getCatalysts()),
 					(reaction.getInhibitions().isEmpty() ? "" : "\t" + StringUtils.toString(reaction.getInhibitions(), " ")));
 		} else {
-			var catalystString = (catalystFree ? "" : "[%s]".formatted((reactionNotation == ReactionNotation.Full ? reaction.getCatalysts() : reaction.getCatalysts().replaceAll("\\s*,\\s*", " "))));
-			var inhibitorString = (reaction.getInhibitions().isEmpty() ? " " : " {" + StringUtils.toString(reaction.getInhibitions(), reactionNotation == ReactionNotation.Full ? "," : " ") + "} ");
-			return String.format("%s : %s %s%s%s %s", reaction.getName(), reactantString, catalystString, inhibitorString, arrow, productString);
+			var catalystString = (catalystFree ? "" : " [%s]".formatted((reactionNotation == ReactionNotation.Full ? reaction.getCatalysts() : reaction.getCatalysts().replaceAll("\\s*,\\s*", " "))));
+			var inhibitorString = (reaction.getInhibitions().isEmpty() ? "" : " {" + StringUtils.toString(reaction.getInhibitions(), reactionNotation == ReactionNotation.Full ? "," : " ") + "}");
+			return String.format("%s : %s%s%s %s %s", reaction.getName(), reactantString, catalystString, inhibitorString, arrow, productString);
 		}
 	}
 }

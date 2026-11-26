@@ -25,6 +25,7 @@ import jloda.util.StringUtils;
 
 import java.io.IOException;
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 import static catrenet.io.ModelIO.FORMAL_FOOD;
@@ -49,6 +50,10 @@ public class Reaction implements Comparable<Reaction> {
     private final Map<MoleculeType, Integer> productCoefficient = new HashMap<>();
 
     private Direction direction = Direction.forward;
+
+    // the catalysts as a list of alternatives, each of which is a set of molecules that must all be present. This is
+    // computed from the catalysts when first needed, because the algorithms ask for it for every reaction, over and over
+    private volatile List<Set<MoleculeType>> catalystAlternatives;
 
     /**
      * constructor
@@ -97,7 +102,7 @@ public class Reaction implements Comparable<Reaction> {
     public boolean isCatalyzedAndHasAllReactants(Collection<MoleculeType> molecules, Direction direction) {
         return (((direction == Direction.forward || direction == Direction.both) && molecules.containsAll(getReactants()))
                 || ((direction == Direction.reverse || direction == Direction.both) && molecules.containsAll(getProducts())))
-               && (getCatalysts().length() == 0 || getCatalystConjunctions().stream().map(m -> MoleculeType.valuesOf(m.getName().split("&"))).anyMatch(molecules::containsAll));
+               && (getCatalysts().length() == 0 || getCatalystAlternatives().stream().anyMatch(molecules::containsAll));
     }
 
     public boolean isCatalyzedAndUninhibitedAndHasAllReactants(Collection<MoleculeType> food, Direction direction) {
@@ -108,7 +113,7 @@ public class Reaction implements Comparable<Reaction> {
     public boolean isCatalyzedAndUninhibitedAndHasAllReactants(Collection<MoleculeType> foodForReactants, Collection<MoleculeType> foodForCatalysts, Collection<MoleculeType> foodForInhibitors, Direction direction) {
         return (((direction == Direction.forward || direction == Direction.both) && foodForReactants.containsAll(getReactants()))
                 || ((direction == Direction.reverse || direction == Direction.both) && foodForReactants.containsAll(getProducts())))
-               && (getCatalysts().length() == 0 || getCatalystConjunctions().stream().map(m -> MoleculeType.valuesOf(m.getName().split("&"))).anyMatch(foodForCatalysts::containsAll))
+               && (getCatalysts().length() == 0 || getCatalystAlternatives().stream().anyMatch(foodForCatalysts::containsAll))
                && (getInhibitions().size() == 0 || getInhibitions().stream().noneMatch(foodForInhibitors::contains));
     }
 
@@ -213,9 +218,9 @@ public class Reaction implements Comparable<Reaction> {
             endOfReactants = Math.min(endOfReactants, openSquareBracket);
         if (openCurlyBracket != -1)
             endOfReactants = Math.min(endOfReactants, openCurlyBracket);
-        final var reactants = splitMolecules(line.substring(colonPos + 1, endOfReactants));
+        final var reactants = splitTerms(line.substring(colonPos + 1, endOfReactants));
 
-        final var catalysts = (openSquareBracket == -1 ? FORMAL_FOOD.getName() : line.substring(openSquareBracket + 1, closeSquareBracket).trim()
+        final var catalystsAsWritten = (openSquareBracket == -1 ? "" : line.substring(openSquareBracket + 1, closeSquareBracket).trim()
                 .replaceAll("\\|", ",")
                 .replaceAll("\\*", "&")
                 .replaceAll("\\(\\s+", "(") // white space just inside parentheses is dropped,
@@ -223,6 +228,8 @@ public class Reaction implements Comparable<Reaction> {
                 .replaceAll("\\s*&\\s*", "&")
                 .replaceAll("\\s*,\\s*", ",")
                 .replaceAll("\\s+", ","));
+        // no catalysts and empty brackets both mean that no catalyst is needed, which is represented by the formal food
+        final var catalysts = (catalystsAsWritten.isEmpty() ? FORMAL_FOOD.getName() : catalystsAsWritten);
         try {
             DisjunctiveNormalForm.compute(catalysts); // report a malformed catalyst expression now, rather than when it is used
         } catch (IllegalArgumentException ex) {
@@ -241,73 +248,59 @@ public class Reaction implements Comparable<Reaction> {
         final var productsString = line.substring(endArrow + 1).trim();
         if (productsString.contains("=>") || productsString.contains("<="))
             throw new IOException("Can't parse reaction, more than one arrow: " + line);
-        final var products = splitMolecules(productsString);
+        final var products = splitTerms(productsString);
 
         final var reaction = new Reaction(reactionName);
 
-        if (Arrays.stream(reactants).allMatch(NumberUtils::isDouble)) { // all tokens look like numbers, don't allow coefficients
-            reaction.getReactants().addAll(MoleculeType.valuesOf(reactants));
-        } else { // some tokens are not numbers, assume this is mix of coefficients and reactants
-            var coefficient = -1;
-            for (var token : reactants) {
-                if (NumberUtils.isInteger(token)) {
-                    if (coefficient == -1)
-                        coefficient = NumberUtils.parseInt(token);
-                    else
-                        throw new IOException("Can't distinguish between coefficients and reactant names : " + StringUtils.toString(reactants, " "));
-                } else {
-                    if (coefficient == -1 || coefficient > 0)
-                        reaction.getReactants().add(MoleculeType.valueOf(token));
-                    if (coefficient > 0) {
-                        reaction.setReactantCoefficient(MoleculeType.valueOf(token), coefficient);
-                        if (!warnedAboutSuppressingCoefficients) {
-                            NotificationManager.showWarning("Coefficients found in reactions, ignored");
-                            warnedAboutSuppressingCoefficients = true;
-                        }
-                    }
-                    coefficient = -1;
-                }
-                if (coefficient == -1 && NumberUtils.isInteger(token))
-                    coefficient = NumberUtils.parseInt(token);
-            }
-            if (coefficient != -1)
-				throw new IOException("Can't distinguish between coefficients and reactant names : " + StringUtils.toString(reactants, " "));
-        }
-
-        if (Arrays.stream(products).allMatch(NumberUtils::isDouble)) { // all tokens look like numbers, don't allow coefficients
-            reaction.getProducts().addAll(MoleculeType.valuesOf(products));
-        } else { // some tokens are not numbers, assume this is mix of coefficients and reactants
-            var coefficient = -1;
-            for (var token : products) {
-                if (NumberUtils.isInteger(token)) {
-                    if (coefficient == -1)
-                        coefficient = NumberUtils.parseInt(token);
-                    else
-                        throw new IOException("Can't distinguish between coefficients and product names : " + StringUtils.toString(products, " "));
-                } else {
-                    if (coefficient == -1 || coefficient > 0)
-                        reaction.getProducts().add(MoleculeType.valueOf(token));
-                    if (coefficient > 0) {
-                        reaction.setProductCoefficient(MoleculeType.valueOf(token), coefficient);
-                        if (!warnedAboutSuppressingCoefficients) {
-                            NotificationManager.showWarning("Coefficients found in reactions, ignored");
-                            warnedAboutSuppressingCoefficients = true;
-                        }
-                    }
-                    coefficient = -1;
-                }
-                if (coefficient == -1 && NumberUtils.isInteger(token))
-                    coefficient = NumberUtils.parseInt(token);
-            }
-            if (coefficient != -1)
-				throw new IOException("Can't distinguish between coefficients and product names : " + StringUtils.toString(products, " "));
-        }
+        addMolecules(reactants, "reactant", reaction.getReactants(), reaction::setReactantCoefficient);
+        addMolecules(products, "product", reaction.getProducts(), reaction::setProductCoefficient);
         reaction.setCatalysts(catalysts);
         reaction.getInhibitions().addAll(MoleculeType.valuesOf(inhibitors));
         reaction.setDirection(direction);
         return reaction;
     }
 
+
+    /**
+     * adds the reactants or products of a reaction, given as terms. A whole number is taken to be the coefficient of
+     * the name that follows it in the same term, as in '2 a + b'. A number that is not followed by a name, as in
+     * '1 + a' or 'a + 2', is the name of a molecule, and so are all numbers, if there is nothing but numbers
+     *
+     * @param terms          the terms, see splitTerms()
+     * @param what           'reactant' or 'product', for error messages
+     * @param molecules      the molecules are added to this set
+     * @param setCoefficient is given each molecule that has a coefficient
+     */
+    private static void addMolecules(List<List<String>> terms, String what, Set<MoleculeType> molecules, BiConsumer<MoleculeType, Integer> setCoefficient) throws IOException {
+        final var allTokens = terms.stream().flatMap(Collection::stream).toList();
+        if (allTokens.stream().allMatch(NumberUtils::isDouble)) { // all tokens look like numbers, don't allow coefficients
+            molecules.addAll(MoleculeType.valuesOf(allTokens.toArray(new String[0])));
+            return;
+        }
+        for (var term : terms) {
+            var coefficient = -1;
+            for (var i = 0; i < term.size(); i++) {
+                final var token = term.get(i);
+                if (NumberUtils.isInteger(token) && i < term.size() - 1) { // a number that is followed by another token
+                    if (coefficient == -1)
+                        coefficient = NumberUtils.parseInt(token);
+                    else
+                        throw new IOException("Can't distinguish between coefficients and " + what + " names : " + StringUtils.toString(allTokens, " "));
+                } else {
+                    if (coefficient == -1 || coefficient > 0)
+                        molecules.add(MoleculeType.valueOf(token));
+                    if (coefficient > 0) {
+                        setCoefficient.accept(MoleculeType.valueOf(token), coefficient);
+                        if (!warnedAboutSuppressingCoefficients) {
+                            NotificationManager.showWarning("Coefficients found in reactions, ignored");
+                            warnedAboutSuppressingCoefficients = true;
+                        }
+                    }
+                    coefficient = -1;
+                }
+            }
+        }
+    }
 
     /**
      * splits a list of reactants or products into its names and coefficients. These are separated by white space
@@ -319,20 +312,44 @@ public class Reaction implements Comparable<Reaction> {
      * @return the names and coefficients
      */
     public static String[] splitMolecules(String text) {
-        final var result = new ArrayList<String>();
+        return splitTerms(text).stream().flatMap(Collection::stream).toArray(String[]::new);
+    }
+
+    /**
+     * splits a list of reactants or products into its terms, which are separated by '+'. A term consists of names and
+     * coefficients that are separated by white space, such as '2 a' or 'a b'. See splitMolecules() for the '+' at
+     * the end of a name
+     *
+     * @param text the list, as written
+     * @return the terms, each a list of names and coefficients
+     */
+    public static List<List<String>> splitTerms(String text) {
+        final var terms = new ArrayList<List<String>>();
+        var term = new ArrayList<String>();
         for (var word : text.trim().split("\\s+")) {
             var end = word.length();
             while (end > 0 && word.charAt(end - 1) == '+')
                 end--;
-            if (end > 0) { // otherwise the word consists of '+' only and is a separator
+            if (end == 0) { // the word consists of '+' only, or is empty: it separates two terms
+                if (!term.isEmpty()) {
+                    terms.add(term);
+                    term = new ArrayList<>();
+                }
+            } else {
                 final var parts = word.substring(0, end).split("\\+");
                 for (var i = 0; i < parts.length; i++) {
+                    if (i > 0 && !term.isEmpty()) { // a '+' inside the word separates two terms
+                        terms.add(term);
+                        term = new ArrayList<>();
+                    }
                     if (!parts[i].isEmpty())
-                        result.add(i == parts.length - 1 ? parts[i] + word.substring(end) : parts[i]);
+                        term.add(i == parts.length - 1 ? parts[i] + word.substring(end) : parts[i]);
                 }
             }
         }
-        return result.toArray(new String[0]);
+        if (!term.isEmpty())
+            terms.add(term);
+        return terms;
     }
 
     /**
@@ -342,6 +359,11 @@ public class Reaction implements Comparable<Reaction> {
         return Arrays.stream(tokens).filter(s -> !s.isEmpty()).toArray(String[]::new);
     }
 
+    /**
+     * reactions are ordered by name. Within a reaction system names are unique, the reader rejects a second reaction
+     * with the same name. A sorted set must not be given two different reactions with the same name, such as a
+     * reaction and a modified copy of it: it would keep only one of them
+     */
     @Override
     public int compareTo(Reaction that) {
         return this.getName().compareTo(that.getName());
@@ -374,6 +396,22 @@ public class Reaction implements Comparable<Reaction> {
 
     public void setCatalysts(String catalysts) {
         this.catalysts = (catalysts != null ? catalysts : "");
+        catalystAlternatives = null;
+    }
+
+    /**
+     * gets the catalysts as a list of alternatives. A reaction is catalyzed, if all molecules of one alternative are present
+     */
+    private List<Set<MoleculeType>> getCatalystAlternatives() {
+        var alternatives = catalystAlternatives;
+        if (alternatives == null) {
+            alternatives = new ArrayList<>();
+            for (var part : DisjunctiveNormalForm.compute(getCatalysts()).split(",")) {
+                alternatives.add(new HashSet<>(MoleculeType.valuesOf(part.split("&"))));
+            }
+            catalystAlternatives = alternatives;
+        }
+        return alternatives;
     }
 
     public Set<MoleculeType> getCatalystConjunctions() {
@@ -404,6 +442,13 @@ public class Reaction implements Comparable<Reaction> {
 
     public void setProductCoefficient(MoleculeType product, int coefficient) {
         productCoefficient.put(product, coefficient);
+    }
+
+    /**
+     * does any reactant or product have a coefficient other than 1?
+     */
+    public boolean hasCoefficients() {
+        return reactantCoefficient.values().stream().anyMatch(c -> c != 1) || productCoefficient.values().stream().anyMatch(c -> c != 1);
     }
 
     public List<Reaction> allAsForward() {
