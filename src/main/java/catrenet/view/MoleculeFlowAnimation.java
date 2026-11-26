@@ -19,6 +19,7 @@
 
 package catrenet.view;
 
+import catrenet.algorithm.Utilities;
 import catrenet.model.MoleculeType;
 import catrenet.model.Reaction;
 import catrenet.window.Document;
@@ -45,15 +46,31 @@ import jloda.util.CollectionUtils;
 import jloda.util.IteratorUtils;
 import jloda.util.Triplet;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Random;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * run simulation on graph
+ * <p>
+ * Food molecules send out molecules, and a reaction fires when molecules of all its reactants have arrived: at full
+ * rate, one molecule of each reactant at a time, once a catalyst has arrived, and otherwise at a low rate, or, in
+ * the Max CAF animation, not at all.
+ * <p>
+ * In the Max CAF animation, the reactions that fire are exactly those of the max CAF. In the Max RAF animation, the
+ * reactions that reach the full rate are those whose reactants and catalysts can be made from the food set by all
+ * reactions, catalyzed or not. This is what one pass of the max RAF algorithm keeps, and it can be more than the
+ * max RAF: a reaction that is never catalyzed goes on at the low rate, and what it makes keeps other reactions going.
+ * So the Max RAF and Max Pseudo RAF animations run in rounds, as the algorithms do. A round ends when all reactions
+ * that can reach the full rate have been catalyzed. The other reactions are then switched off and the animation
+ * starts again with the remaining ones, until a round switches off no reaction. The reactions that remain are
+ * exactly those of the max RAF, or of the max pseudo RAF.
  * Daniel Huson, 7.2019
  */
 public class MoleculeFlowAnimation {
+    private static final double DIMMED = 0.2; // opacity of reactions that have been switched off
     static private final Random random = new Random();
 
     public enum Model {MaxRAF, MaxCAF, MaxPseudoRAF}
@@ -71,16 +88,39 @@ public class MoleculeFlowAnimation {
     private final ObservableList<Color> colorScheme = FXCollections.observableArrayList(ColorSchemeManager.getInstance().getColorScheme("Retro29"));
 
     private final Document doc;
+    private final Graph graph;
+    private final NodeSet foodNodes;
+    private final EdgeArray<EdgeView> edge2view;
+    private final EdgeIntArray edge2totalCount;
+    private final EdgeIntArray edge2currentCount;
 
-    private int run = 0; // counts the runs of the animation
+    private int run = 0; // counts the runs of the animation, and the rounds within a run: molecules of an earlier one are ignored
+
+    // the rounds of the Max RAF and Max Pseudo RAF animations:
+    private final Set<Node> switchedOff = ConcurrentHashMap.newKeySet(); // reactions that have been switched off, also read by the pump
+    private final Set<Node> activeReactions = new LinkedHashSet<>(); // the reactions of the current round
+    private Set<Node> expected = new LinkedHashSet<>(); // the reactions that will reach the full rate in the current round
+    private final Set<Node> awaiting = new HashSet<>(); // those of them that have not yet been catalyzed
+    private boolean lastRound = false; // no reaction will be switched off at the end of the current round
+    private boolean lastRoundReported = false;
+    private int roundNumber = 0;
+    private final AtomicInteger ticksInRound = new AtomicInteger(); // counted by the pump
+
+    private Consumer<String> messageConsumer = message -> {
+    };
+    private BiConsumer<Node, Double> nodeOpacitySetter = (v, opacity) -> {
+    };
     /**
      * setup molecule flow simulation
      *
      */
     public MoleculeFlowAnimation(Document doc, Graph graph, NodeSet foodNodes, EdgeArray<EdgeView> edge2Group, Group world) {
         this.doc = doc;
-        final EdgeIntArray edge2totalCount = new EdgeIntArray(graph);
-        final EdgeIntArray edge2currentCount = new EdgeIntArray(graph);
+        this.graph = graph;
+        this.foodNodes = foodNodes;
+        this.edge2view = edge2Group;
+        edge2totalCount = new EdgeIntArray(graph);
+        edge2currentCount = new EdgeIntArray(graph);
 
         // this service pumps molecules into the system
         final Service<Boolean> service = new Service<>() {
@@ -93,8 +133,12 @@ public class MoleculeFlowAnimation {
                         while (!isCancelled()) {
                             Thread.sleep(Math.round(nextGaussian(random, 200, 20, true)));
                             count++;
+                            ticksInRound.incrementAndGet();
+                            Platform.runLater(MoleculeFlowAnimation.this::checkRound);
                             for (var v : CollectionUtils.randomize(foodNodes, random)) {
                                 for (var e : IteratorUtils.randomize(v.adjacentEdges(), random)) {
+                                    if (!isUsable(e))
+                                        continue; // leads to a reaction that has been switched off
                                     if (e.getInfo() == EdgeType.Reactant || e.getInfo() == EdgeType.ReactantReversible || e.getInfo() == EdgeType.Catalyst || (isAnimateInhibitions() && e.getInfo() == EdgeType.Inhibitor)) {
                                         Platform.runLater(() -> animateEdge(e, false, ((MoleculeType) e.getSource().getInfo()).getName(), edge2totalCount, edge2currentCount, edge2Group, world));
                                         break;
@@ -104,14 +148,18 @@ public class MoleculeFlowAnimation {
                                     }
                                 }
                             }
-                            // in a pseudo RAF, need to pump molecules into none-food nodes, as well, to get things going
-                            if (getModel() == Model.MaxPseudoRAF && count == getUncatalyzedOrInhibitedThreshold()) {
+                            // in a pseudo RAF, need to pump molecules into none-food nodes, as well, to get things going.
+                            // Only molecules that some reaction produces arise in this way: a pseudo RAF needs each
+                            // reactant and catalyst to be food or a product of one of its reactions
+                            if (getModel() == Model.MaxPseudoRAF && count >= getUncatalyzedOrInhibitedThreshold()) {
                                 count = 0;
 
                                 loop:
                                 for (var v : IteratorUtils.randomize(graph.nodes(), random)) {
-                                    if (!foodNodes.contains(v) && v.getInfo() instanceof MoleculeType) {
+                                    if (!foodNodes.contains(v) && v.getInfo() instanceof MoleculeType && isProduced(v)) {
                                         for (var e : IteratorUtils.randomize(v.adjacentEdges(), random)) {
+                                            if (!isUsable(e))
+                                                continue;
                                             if (e.getInfo() == EdgeType.Reactant || e.getInfo() == EdgeType.ReactantReversible || e.getInfo() == EdgeType.Catalyst || (isAnimateInhibitions() && e.getInfo() == EdgeType.Inhibitor)) {
                                                 Platform.runLater(() -> animateEdge(e, false, ((MoleculeType) e.getSource().getInfo()).getName(), edge2totalCount, edge2currentCount, edge2Group, world));
                                                 break loop;
@@ -142,10 +190,16 @@ public class MoleculeFlowAnimation {
 				edge2totalCount.clear();
 				edge2currentCount.clear();
 				run++;
+				startRounds();
                 service.restart();
 			} else {
                 service.cancel();
                 edge2totalCount.clear();
+				// show the reactions that were switched off again
+				switchedOff.clear();
+				activeReactions.clear();
+				awaiting.clear();
+				updateOpacities();
             }
         });
 
@@ -162,7 +216,7 @@ public class MoleculeFlowAnimation {
      *
      */
     private void animateEdge(Edge edge, boolean reverse, String label, EdgeIntArray edge2totalCount, EdgeIntArray edge2currentCount, EdgeArray<EdgeView> edge2view, Group world) {
-        if (edge.getOwner() == null || edge2currentCount.getInt(edge) >= 10)
+        if (edge.getOwner() == null || !isUsable(edge) || edge2currentCount.getInt(edge) >= 10)
             return;
 
         label = doc.getDisplayLabel(label);
@@ -214,6 +268,8 @@ public class MoleculeFlowAnimation {
 					final var arrivedAt = (reverse ? edge.getSource() : edge.getTarget()).getInfo();
 					if (current && (arrivedAt instanceof Reaction || arrivedAt instanceof ReactionGraphView.AndNode))
 						edge2totalCount.increment(edge);
+					if (current && arrivedAt instanceof Reaction && edge.getInfo() == EdgeType.Catalyst)
+						awaiting.remove(edge.getTarget()); // this reaction is catalyzed from now on
                     if (thisRun == run)
                         edge2currentCount.decrement(edge);
                 }
@@ -254,6 +310,9 @@ public class MoleculeFlowAnimation {
         final ArrayList<Triplet<Edge, Boolean, String>> emptyList = new ArrayList<>();
 
         if (v.getInfo() instanceof Reaction) {
+            if (switchedOff.contains(v))
+                return emptyList;
+
             boolean hasCatalyst = false;
             boolean hasInhibitor = false;
 
@@ -330,11 +389,14 @@ public class MoleculeFlowAnimation {
             }
             final ArrayList<Triplet<Edge, Boolean, String>> result = new ArrayList<>();
 			for (Edge f : IteratorUtils.randomize(v.outEdges(), random)) {
-				return new ArrayList<>(Collections.singletonList(new Triplet<>(f, false, buf.toString())));
+				if (isUsable(f))
+					return new ArrayList<>(Collections.singletonList(new Triplet<>(f, false, buf.toString())));
 			}
             return result;
         } else if (v.getInfo() instanceof MoleculeType) {
 			for (Edge f : IteratorUtils.randomize(v.adjacentEdges(), random)) {
+				if (!isUsable(f))
+					continue; // leads to a reaction that has been switched off
 				if (f.getInfo() == EdgeType.Reactant || f.getInfo() == EdgeType.ReactantReversible || f.getInfo() == EdgeType.Catalyst || (isAnimateInhibitions() && f.getInfo() == EdgeType.Inhibitor)) {
 					return new ArrayList<>(Collections.singletonList(new Triplet<>(f, false, ((MoleculeType) f.getSource().getInfo()).getName())));
 				} else if (f.getInfo() == EdgeType.ProductReversible) {
@@ -343,6 +405,207 @@ public class MoleculeFlowAnimation {
 			}
         }
         return emptyList;
+    }
+
+    /**
+     * can molecules travel along this edge? Not, if it belongs to a reaction that has been switched off
+     */
+    private boolean isUsable(Edge e) {
+        if (switchedOff.isEmpty())
+            return true;
+        if (e.getInfo() == EdgeType.Product || e.getInfo() == EdgeType.ProductReversible)
+            return !switchedOff.contains(e.getSource());
+        final var target = e.getTarget();
+        if (target.getInfo() instanceof Reaction)
+            return !switchedOff.contains(target);
+        if (target.getInfo() instanceof ReactionGraphView.AndNode) { // a catalyst such as a&b: usable for one of its reactions?
+            for (var f : target.outEdges()) {
+                if (!switchedOff.contains(f.getTarget()))
+                    return true;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * is this molecule produced by a reaction that has not been switched off? A two-way reaction also produces its reactants
+     */
+    private boolean isProduced(Node v) {
+        for (var e : v.inEdges()) {
+            if ((e.getInfo() == EdgeType.Product || e.getInfo() == EdgeType.ProductReversible) && !switchedOff.contains(e.getSource()))
+                return true;
+        }
+        for (var e : v.outEdges()) {
+            if (e.getInfo() == EdgeType.ReactantReversible && !switchedOff.contains(e.getTarget()))
+                return true;
+        }
+        return false;
+    }
+
+    /**
+     * starts the first round of the Max RAF or Max Pseudo RAF animation. The Max CAF animation needs no rounds
+     */
+    private void startRounds() {
+        switchedOff.clear();
+        activeReactions.clear();
+        awaiting.clear();
+        expected = new LinkedHashSet<>();
+        lastRound = false;
+        lastRoundReported = false;
+        roundNumber = 0;
+        updateOpacities();
+        if (getModel() != Model.MaxCAF) {
+            for (var v : graph.nodes()) {
+                if (v.getInfo() instanceof Reaction)
+                    activeReactions.add(v);
+            }
+            beginRound();
+        }
+    }
+
+    /**
+     * begins a round with the reactions that have not been switched off: determines which of them will reach the full rate
+     */
+    private void beginRound() {
+        roundNumber++;
+        ticksInRound.set(0);
+        expected = computeReactionsThatReachFullRate(activeReactions);
+        awaiting.clear();
+        awaiting.addAll(expected);
+        lastRound = (expected.size() == activeReactions.size());
+    }
+
+    /**
+     * determines the reactions that the animation of the given reactions brings to the full rate. In the Max RAF
+     * animation, these are the reactions whose reactants and a catalyst are in the closure of the food set under the
+     * given reactions, that is, what one pass of the max RAF algorithm keeps. In the Max Pseudo RAF animation, these
+     * are the reactions whose reactants and a catalyst are food or products of the given reactions, that is, what one
+     * pass of the max pseudo RAF algorithm keeps
+     */
+    private Set<Node> computeReactionsThatReachFullRate(Collection<Node> reactionNodes) {
+        final var food = new HashSet<MoleculeType>();
+        for (var v : foodNodes) {
+            if (v.getInfo() instanceof MoleculeType moleculeType)
+                food.add(moleculeType);
+        }
+        final var reactions = new ArrayList<Reaction>();
+        final var reaction2node = new HashMap<Reaction, Node>();
+        for (var v : reactionNodes) {
+            reactions.add((Reaction) v.getInfo());
+            reaction2node.put((Reaction) v.getInfo(), v);
+        }
+        final var available = (getModel() == Model.MaxPseudoRAF ? Utilities.addAllMentionedProducts(food, reactions) : Utilities.computeClosure(food, reactions));
+        final var result = new LinkedHashSet<Node>();
+        for (var reaction : Utilities.filterReactions(available, reactions)) {
+            result.add(reaction2node.get(reaction));
+        }
+        return result;
+    }
+
+    /**
+     * ends the current round, if all reactions that can reach the full rate in it have been catalyzed: the other
+     * reactions are switched off and the animation starts again with the remaining ones. A round lasts at least twice
+     * as many ticks as an uncatalyzed reaction needs molecules, so that it can be seen what is switched off. Once a
+     * round switches off no reaction, the remaining reactions are the max RAF, or the max pseudo RAF
+     */
+    private void checkRound() {
+        if (!isPlaying() || getModel() == Model.MaxCAF || roundNumber == 0 || !awaiting.isEmpty())
+            return;
+        final var what = (getModel() == Model.MaxPseudoRAF ? "Max Pseudo RAF" : "Max RAF");
+        if (lastRound) {
+            if (!lastRoundReported) {
+                lastRoundReported = true;
+                final var round = (roundNumber == 1 ? "" : ", round " + roundNumber);
+                if (activeReactions.isEmpty())
+                    messageConsumer.accept("\nAnimate %s%s: no reaction remains, there is no %s".formatted(what, round, what.replace("Max ", "")));
+                else if (activeReactions.size() == 1)
+                    messageConsumer.accept("\nAnimate %s%s: the %s reaction is catalyzed, it forms the %s".formatted(what, round, roundNumber == 1 ? "one" : "remaining", what));
+                else
+                    messageConsumer.accept("\nAnimate %s%s: %s %d reactions are catalyzed, they form the %s".formatted(what, round, roundNumber == 1 ? "all" : "the remaining", activeReactions.size(), what));
+            }
+            return;
+        }
+        if (ticksInRound.get() < 2 * getUncatalyzedOrInhibitedThreshold())
+            return;
+
+        final var removed = new ArrayList<String>();
+        for (var v : activeReactions) {
+            if (!expected.contains(v))
+                removed.add(((Reaction) v.getInfo()).getName());
+        }
+        messageConsumer.accept("\nAnimate %s, round %d: switched off %d of %d reactions for lack of a reactant or a catalyst: %s%s.%s"
+                .formatted(what, roundNumber, removed.size(), activeReactions.size(), String.join(", ", removed.subList(0, Math.min(20, removed.size()))), removed.size() > 20 ? ", ..." : "",
+                        expected.isEmpty() ? "" : " Starting again with the remaining " + expected.size()));
+
+        for (var v : activeReactions) {
+            if (!expected.contains(v))
+                switchedOff.add(v);
+        }
+        activeReactions.retainAll(expected);
+
+        // start again: molecules that are under way are ignored when they arrive
+        run++;
+        edge2totalCount.clear();
+        edge2currentCount.clear();
+        for (var e : graph.edges()) {
+            final var path = ReactionGraphView.getPath(edge2view.get(e));
+            if (path != null)
+                path.setEffect(null);
+        }
+        updateOpacities();
+        beginRound();
+    }
+
+    /**
+     * shows the reactions that have been switched off, and the molecules that only they use or make, faintly
+     */
+    private void updateOpacities() {
+        for (var e : graph.edges()) {
+            final var edgeView = edge2view.get(e);
+            if (edgeView != null)
+                edgeView.setOpacity(isUsable(e) ? 1.0 : DIMMED);
+        }
+        for (var v : graph.nodes()) {
+            var active = false;
+            if (v.getInfo() instanceof Reaction)
+                active = !switchedOff.contains(v);
+            else {
+                for (var e : v.adjacentEdges()) {
+                    if (isUsable(e)) {
+                        active = true;
+                        break;
+                    }
+                }
+            }
+            nodeOpacitySetter.accept(v, active || v.getDegree() == 0 ? 1.0 : DIMMED);
+        }
+    }
+
+    /**
+     * sets where to report the rounds of the animation
+     */
+    public void setMessageConsumer(Consumer<String> messageConsumer) {
+        this.messageConsumer = messageConsumer;
+    }
+
+    /**
+     * sets how to change the opacity of a node, used to show which reactions have been switched off
+     */
+    public void setNodeOpacitySetter(BiConsumer<Node, Double> nodeOpacitySetter) {
+        this.nodeOpacitySetter = nodeOpacitySetter;
+    }
+
+    /**
+     * gets the names of the reactions that have not been switched off in the rounds of the animation
+     */
+    public Set<String> getActiveReactionNames() {
+        final var names = new TreeSet<String>();
+        for (var v : graph.nodes()) {
+            if (v.getInfo() instanceof Reaction reaction && !switchedOff.contains(v))
+                names.add(reaction.getName());
+        }
+        return names;
     }
 
     public boolean isAnimateInhibitions() {

@@ -182,6 +182,14 @@ public class ReactionGraphView {
 		});
 
 		moleculeFlowAnimation = new MoleculeFlowAnimation(document, reactionGraph, foodNodes, edge2view, world);
+		moleculeFlowAnimation.setMessageConsumer(logStream::println);
+		moleculeFlowAnimation.setNodeOpacitySetter((v, opacity) -> {
+			final var nodeView = node2view.get(v);
+			if (nodeView != null) {
+				nodeView.getShape().setOpacity(opacity);
+				nodeView.getLabel().setOpacity(opacity);
+			}
+		});
 
 		moleculeFlowAnimation.animateInhibitionsProperty().addListener((c, o, n) -> inhibitionEdgeColor.set(n ? Color.BLACK : Color.LIGHTGREY));
 
